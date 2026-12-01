@@ -7,6 +7,8 @@ Created on Mon Sep 18 13:30:25 2023
 
 import numpy as np
 import MetricMathStreamline as mm
+import Secondary as sec
+import Disks as dk
 from scipy.signal import argrelmin
 from tqdm import tqdm
 import h5py
@@ -32,7 +34,8 @@ class EndContext:
     tracker: list
     j: int
 
-def EMRIGenerator(a, mu, 
+def EMRIGenerator(a, 
+                  body=sec.Secondary(1e-5), 
                   endflag="min_radius < 0.5", 
                   err_target=1e-12, 
                   label="default", 
@@ -52,8 +55,8 @@ def EMRIGenerator(a, mu,
     ----------
     a : float
         Dimensionless spin parameter of the central body. Valid for values between -1 and 1.
-    mu : float
-        Mass ratio between secondary body and central body. EMRI systems implicitly require mu to be less than or equal to 10^-4, but there are no explicit restrictions on this value.
+    body : Secondary object, optional
+        Secondary object, defaults to a Schwarzschild body with mass equal to M_BH * 10^-6
     endflag : string, optional
         Condition for ending the simulation, written in the form '(variable) (comp.operator) (value)'
         Current valid variables:
@@ -182,8 +185,8 @@ def EMRIGenerator(a, mu,
                  "Cannot Fit Radial Fail Polynomials",
                  "Cannot Correct Radial Fail Constants"]
     
-    inputs = [a, mu, endflag, err_target, label, cons, velorient, vel4, params, pos, veltrue]          #Grab initial input in case you want to run the continue function
-    inputs = [entry.tolist() if type(entry) == np.ndarray else entry for entry in inputs]              #Convert numpy arrays to lists so that JSON doesn't complain      
+    inputs = [a, body.inputs, endflag, err_target, label, cons, velorient, vel4, params, pos, veltrue]     #Grab initial input in case you want to run the continue function
+    inputs = [entry.tolist() if type(entry) == np.ndarray else entry for entry in inputs]                  #Convert numpy arrays to lists so that JSON doesn't complain      
 
     capacity = 1000000
     all_states = np.full((capacity, 8), np.nan)                                                                       #initialize step counter
@@ -234,7 +237,7 @@ def EMRIGenerator(a, mu,
     radial_fail = 0
     
     if label == "default":
-        label = f"p{r0 * (1 - e**2):.3f}e{e:.3E}\u03C0{inc/np.pi:.3f}mu{mu:.3E}a{a}"
+        label = f"p{r0 * (1 - e**2):.3f}e{e:.3E}\u03C0{inc/np.pi:.3f}a{a}-{body.label}"
     
     #Main Loop
     dTau = PERIOD / (360 * 60)
@@ -252,6 +255,7 @@ def EMRIGenerator(a, mu,
     upfull = []
     i = 0
     j = 0
+    mu = body.mass[-1]
     getval, op, threshold = parse_endflag(endflag)
     ctx = EndContext(i, all_states, true_anom, tracker, j)
     ctx.last_chunk = np.asarray(all_states[:i+1])
@@ -425,17 +429,24 @@ def EMRIGenerator(a, mu,
                     if force_stop():
                         err_flag = 1
                         raise KeyboardInterrupt
+                # Radiation Reaction section
+                rr_dcons = np.zeros(3)
                 if mu != 0.0:
                     condate = True
-                    new_step_hold, ch_cons = mm.peters_integrate(all_states[int(np.real(tracker[j][-1])):i], 
-                                                                 a, 
-                                                                 mu, 
-                                                                 ctx.j, 
-                                                                 i, 
-                                                                 all_states[int(np.real(tracker[j+1][-1]))], 
-                                                                 constants[j], 
-                                                                 label, 
-                                                                 err_target)
+                    rr_dcons = mm.peters_integrate(all_states[int(np.real(tracker[j][-1])):i], 
+                                                   a, 
+                                                   mu, 
+                                                   ctx.j, 
+                                                   i, 
+                                                   all_states[int(np.real(tracker[j+1][-1]))], 
+                                                   constants[j], 
+                                                   label)
+
+                ch_cons = constants[j] + rr_dcons # + other components
+                dm = 0.0
+                # The part that actually changes the state
+                if not np.array_equal(constants[j], ch_cons) and dm == 0.0:
+                    new_step_hold = mm.recalc_state3(ch_cons, all_states[int(np.real(tracker[j+1][-1]))], a, tol=err_target)
 
                     if radial_fail == 0 and new_step_hold is False:
                         #Radial issue, actual problem
@@ -549,6 +560,7 @@ def EMRIGenerator(a, mu,
 
                 i = int(np.real(tracker[j+1][-1])) 
                 tracker[j+1] = [pot_min, e, inc, inner_turn, outer_turn, new_step[0], i]
+                body.update(i, dm=(dm or None))
 
                 if verbose > 0 and verbose < 3:
                     pbar.set_postfix_str(f"Semilat: {np.real(0.5*(tracker[j][3] + tracker[j][4])*(1 - tracker[j][1]**2)):.3f}, Ecc {np.real(tracker[j][1]):.3f}, Peri: {np.real(tracker[j][3]):.3f}, Theta_min: {np.real(tracker[j][2]/np.pi):.3f}*pi")
@@ -668,7 +680,8 @@ def EMRIGenerator(a, mu,
              "stop": stop,
              "plunge": plunge,
              "unbind": unbind,
-             "issues": issues}
+             "issues": issues,
+             "body": body.final_output()}
     return final
 
 def encode_filename():
@@ -731,14 +744,34 @@ def resolve_data_file(filename, folder=None, create_folder=False):
 
     return directory / filename
 
-INPUT_LABELS = ["Spin", "Mass Ratio", "Endflag", "Target Error", 
-                "Label", "Constants", "Orientation Velocity",
-                "Tetrad Velocity", "Kepler Parameters", "Position",
-                "True Velocity"]
+INPUT_LABELS = {"Spin": None,
+                "Secondary Body Inputs": ["Mass Ratio",
+                                          "Spin",
+                                          "Orientation"],
+                "Endflag": None, 
+                "Target Error": None, 
+                "Label": None, 
+                "Constants": ["Energy", 
+                              "Axial Angular Momentum",
+                              "Carter Constant"], 
+                "Orientation Velocity": None,
+                "Tetrad Velocity": None, 
+                "Kepler Parameters": ["Semilatus Rectum", 
+                                      "Eccentricity",
+                                      "Polar Minimum (signed)"], 
+                "Position": None,
+                "True Velocity": None}
 
 def make_index_metadata(inputs, stop, plunge, unbind, uncompressed, compressed, created=None):
     """Creates metadata for EMRI data in an index"""
-    metadata = dict(zip(INPUT_LABELS, inputs))
+    metadata = {}
+    for key, dat in zip(INPUT_LABELS.keys(), inputs):
+        if type(dat) != bool:
+            if INPUT_LABELS[key] is None:
+                metadata[key] = dat
+            else:
+                metadata[key] = dict(zip(INPUT_LABELS[key], dat))
+
     metadata.update({
         "Halted": bool(stop),
         "Plunged": bool(plunge),
@@ -963,17 +996,19 @@ def save_emri_data(final, filename=False, folder=None, auto=False, lock=None):
             f.create_dataset(key, data=final[key],
                              compression="gzip", compression_opts=9, shuffle=True)
 
+        # Save secondary body information
+        body = f.create_group("body")
+
+        for key, value in final["body"].items():
+            body.create_dataset(key, data=value,
+                                compression="gzip", compression_opts=9, shuffle=True)
+
         dt = h5py.string_dtype(encoding="utf-8")
 
         f.create_dataset("inputs", data=json.dumps(final["inputs"]), dtype=dt)
         f.create_dataset("issues", data=json.dumps(final["issues"]), dtype=dt)
 
     uncompressed_bytes = get_size(final)
-    #for key in final.keys():
-    #    size = get_size(final[key])
-    #    print(key, size)
-    #    uncompressed_bytes += size
-
     compressed_bytes = path.stat().st_size
 
     metadata = make_index_metadata(final["inputs"],
@@ -1054,6 +1089,8 @@ def load_emri_data(filename, folder=None, quiet=False, reconstruct=True):
         final['phi_momentum'] = f['phi_momentum'][:]
         final['carter'] = f['carter'][:]
         final['trackix'] = f['trackix'][:]
+        if "body" in f:
+            final["body"] = {key: dataset[()] for key, dataset in f["body"].items()}
 
         # Decode JSONs back into Python objects
         final['inputs'] = json.loads(f['inputs'][()].decode('utf-8', errors='replace'))

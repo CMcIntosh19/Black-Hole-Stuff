@@ -1833,7 +1833,7 @@ def trace_ortholize_njit(pos_list, a=0):
 
     return qmom
 
-def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, tol):
+def peters_integrate(states, a, mu, ind1, ind2, state, constants, label):
     '''
     Calculates change in characteristic orbital values from path of test particle through space 
 
@@ -2082,13 +2082,9 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, tol):
             D = int_sphere[:, 0]*(int_sphere[:, 0] - 2) + a*a
             dC = np.sum(((2*P*(int_sphere[:, 0]**2 + a*a)/D - 2*a*(a*E0 - L0))*dedt + (-2*P*a/D + 2*(a*E0 - L0))*dldt[:, 2])*div*mu)
 
-        #dC = min(0.0, dC)
-        E, L, C = E0 + dE, L0 + dLz, C0 + dC
-
-        new_state = recalc_state3([E, L, C], state, a, tol=tol)
-        return new_state, np.array([E, L, C])
+        return np.array([dE, dLz, dC])
     else:
-        return state, constants
+        return np.zeros(3)
 
 @njit
 def compute_dldt(dt2, dt3):

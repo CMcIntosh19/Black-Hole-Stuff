@@ -116,7 +116,7 @@ def flatdisk_interaction(disk, trajectory, a, mu, cons):
     Leff_new = np.linalg.norm((mu*Leff_old + L_disk_vec) / M_new)
     dC = Leff_new**2 - (cons[1] + dLz)**2 - cons[2]
 
-    return np.array([dE, dLz, dC])
+    return np.array([dE, dLz, dC, dm_total])
 
 def thickdisk_interaction(disk, trajectory, a, mu, cons, n=2):
     radii = trajectory[:, 1]
@@ -151,4 +151,4 @@ def thickdisk_interaction(disk, trajectory, a, mu, cons, n=2):
     Leff_new = np.linalg.norm((mu*Leff_old + L_disk_vec) / M_new)
     dC = Leff_new**2 - (cons[1] + dLz)**2 - cons[2]
 
-    return np.array([dE, dLz, dC])
+    return np.array([dE, dLz, dC, dm_total])
