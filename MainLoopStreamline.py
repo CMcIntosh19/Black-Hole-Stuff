@@ -567,7 +567,6 @@ def EMRIGenerator(a, mu,
             anomval = get_true_anom(new_step, r0, e) + orbCount*2*np.pi
             if anomval - true_anom[i-1] < -np.pi:
                 anomval += 2*np.pi
-                orbCount += 1
             true_anom[i] = anomval
             ctx.i = i
             ctx.all_states = all_states[:i+1]
@@ -1124,6 +1123,18 @@ def load_emri_data(filename, folder=None, quiet=False, reconstruct=True):
         print(f"Done") if not quiet else None
         return final
 
+def safe_replace(src, dst, retries=10, delay=0.1):
+    for attempt in range(retries):
+        try:
+            os.replace(src, dst)
+            return
+
+        except PermissionError:
+            if attempt == retries - 1:
+                raise
+
+            time.sleep(delay * (attempt + 1))
+
 def delete_emri_data(filename, folder=None, auto=False):
     """
     Delete a saved HDF5 file and its associated index entry
@@ -1146,7 +1157,8 @@ def delete_emri_data(filename, folder=None, auto=False):
     path = resolve_data_file(filename, folder)
 
     if not path.exists():
-        raise FileNotFoundError(f"EMRI data file does not exist: {path}")
+        print(f"EMRI data file does not exist: {path}")
+        return False
 
     if not auto:
         confirm = input(
@@ -1175,7 +1187,7 @@ def delete_emri_data(filename, folder=None, auto=False):
                 with tmp_path.open("w", encoding="utf-8") as f:
                     json.dump(index, f, indent=2)
 
-                os.replace(tmp_path, index_path)
+                safe_replace(tmp_path, index_path)
 
     return True
 

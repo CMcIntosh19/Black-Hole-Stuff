@@ -1,0 +1,644 @@
+inspirals:
+  - label: "param_study e 0.001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [9.688028555685063, 0.001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [9.831910167898208, 0.001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [10.071712854920117, 0.001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [10.311515541942024, 0.001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.01 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.080199999999999, 0.01, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.01 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.170499999999998, 0.01, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.01 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.320999999999999, 0.01, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.01 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.471499999999998, 0.01, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.025 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.1105, 0.025, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.025 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.201249999999999, 0.025, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.025 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.3525, 0.025, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.025 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.503749999999999, 0.025, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.05 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.160999999999999, 0.05, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.05 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.252499999999999, 0.05, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.05 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.404999999999999, 0.05, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.05 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.557499999999998, 0.05, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.1 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.261999999999998, 0.1, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.1 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.354999999999997, 0.1, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.1 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.509999999999998, 0.1, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.1 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.664999999999997, 0.1, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.15000000000000002 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.362999999999997, 0.15000000000000002, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.15000000000000002 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.457499999999997, 0.15000000000000002, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.15000000000000002 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.6149999999999975, 0.15000000000000002, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.15000000000000002 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.772499999999996, 0.15000000000000002, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.2 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.464000000000003, 0.2, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.2 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.560000000000002, 0.2, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.2 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.720000000000003, 0.2, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.2 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.880000000000003, 0.2, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.25 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.565000000000004, 0.25, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.25 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.662500000000003, 0.25, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.25 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.825000000000004, 0.25, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.25 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.987500000000003, 0.25, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.3 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.665999999999998, 0.3, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.3 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.764999999999997, 0.3, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.3 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.929999999999998, 0.3, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.3 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.094999999999997, 0.3, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.35000000000000003 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.767, 0.35000000000000003, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.35000000000000003 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.8675, 0.35000000000000003, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.35000000000000003 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.035, 0.35000000000000003, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.35000000000000003 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.2025, 0.35000000000000003, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.4 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.867999999999995, 0.4, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.4 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.969999999999994, 0.4, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.4 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.139999999999995, 0.4, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.4 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.309999999999995, 0.4, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.45 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [6.969000000000004, 0.45, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.45 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.072500000000003, 0.45, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.45 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.2450000000000045, 0.45, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.45 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.417500000000004, 0.45, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.5 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.0699999999999985, 0.5, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.5 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.174999999999997, 0.5, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.5 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.349999999999999, 0.5, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.5 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.524999999999998, 0.5, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.55 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.171000000000002, 0.55, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.55 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.277500000000002, 0.55, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.55 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.455000000000003, 0.55, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.55 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.632500000000002, 0.55, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.271999999999997, 0.6000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.379999999999996, 0.6000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.559999999999997, 0.6000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.739999999999996, 0.6000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.3730000000000055, 0.6500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.482500000000004, 0.6500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.665000000000005, 0.6500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.6500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.8475000000000055, 0.6500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.4739999999999975, 0.7000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.584999999999997, 0.7000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.769999999999998, 0.7000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.954999999999997, 0.7000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.575, 0.7500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.687499999999999, 0.7500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.875, 0.7500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.7500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.0625, 0.7500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.676000000000008, 0.8, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.790000000000007, 0.8, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.980000000000008, 0.8, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.170000000000007, 0.8, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.777, 0.8500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.892499999999999, 0.8500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.085, 0.8500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.8500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.2775, 0.8500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.878000000000003, 0.9000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.995000000000002, 0.9000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.190000000000003, 0.9000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9000000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.385000000000002, 0.9000000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [7.979000000000004, 0.9500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.097500000000004, 0.9500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.295000000000005, 0.9500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.9500000000000001 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.492500000000003, 0.9500000000000001, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.975 inc 1.5707963267948966 a 0.0 R_p 1.01"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.029499999999999, 0.975, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.975 inc 1.5707963267948966 a 0.0 R_p 1.025"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.148749999999998, 0.975, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.975 inc 1.5707963267948966 a 0.0 R_p 1.05"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.347499999999998, 0.975, 1.5707963267948966]
+    err_target: 1e-14
+
+  - label: "param_study e 0.975 inc 1.5707963267948966 a 0.0 R_p 1.075"
+    endflag: "rad_orbit > 10"
+    a: 0.0
+    mu: 1e-06
+    params: [8.546249999999999, 0.975, 1.5707963267948966]
+    err_target: 1e-14

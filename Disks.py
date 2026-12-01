@@ -44,11 +44,12 @@ class AccretionDisk():
         return np.where((r >= self.r_inner) & (r <= self.r_outer), sigma, 0.0)
 
     def volume_density(self, trajectory, radii, n=2):
+        #trajectory is carts
         sigma = self.surface_density(radii)
         dot = np.vecdot(trajectory[:, 1:4], self.get_orientation(trajectory[:, 0]))
         H = self.aspect_ratio * radii
         rho = (sigma/H) * (gamma(n + 1.5)/(np.pi * gamma(n + 1))) * (1 - (dot/H)**2)**n
-        return rho
+        return np.where(np.abs(trajectory[:, 3]/radii) <= self.aspect_ratio, rho, 0.0)
 
     def get_orientation(self, elapsed_time):
         angle = np.asarray(elapsed_time) * self.precess_rate
@@ -88,7 +89,7 @@ def flatdisk_interaction(disk, trajectory, a, mu, cons):
     crossings = mm.cart2sph_vec(cross_carts, a)
 
     densities = disk.surface_density(crossings[:, 1])
-    dm = densities * 16.0*np.pi*(mu**2)
+    dm = densities * 16.0*np.pi*(mu**2)   # Where did I get 16 from??
     dm_total = np.sum(dm)
     if dm_total <= 0:
         return np.zeros(3)
@@ -96,21 +97,20 @@ def flatdisk_interaction(disk, trajectory, a, mu, cons):
 
     oris = disk.get_orientation(crossings[:, 0])
     oris = oris / np.linalg.norm(oris, axis=1)[:, None]
-    incs = np.arctan2(np.hypot(oris[:, 0], oris[:, 1]), oris[:, 2])
+    incs = np.pi/2 - np.arctan2(np.hypot(oris[:, 0], oris[:, 1]), oris[:, 2])
     E, L, C = mm.schmidtcircle(crossings[:, 1], incs, np.full_like(incs, a))
 
     # Changes in specific E and Lz
-    dE = (np.dot(dm, E) - dm_total*cons[0]) / M_new
-    dLz = (np.dot(dm, L) - dm_total*cons[1]) / M_new
+    dE = (cons[0] * mu + np.dot(dm, E))/M_new - cons[0]
+    dLz = (cons[1] * mu + np.dot(dm, L))/M_new - cons[1]
 
     # Approximate disk angular momentum vectors
     Leff = np.sqrt(L**2 + C)
     L_disk_vec = np.sum(oris * (Leff*dm)[:, None], axis=0)
 
     # Estimate secondary angular momentum direction
-    pos = carts[-1, 1:4]
-    vel = carts[-1, 5:8]
-    L_old_dir = np.cross(pos, vel)
+
+    L_old_dir = disk.get_orientation(trajectory[-1, 0])
     L_old_dir /= np.linalg.norm(L_old_dir)
     Leff_old = np.sqrt(cons[1]**2 + cons[2]) * L_old_dir 
     Leff_new = np.linalg.norm((mu*Leff_old + L_disk_vec) / M_new)
@@ -122,9 +122,10 @@ def thickdisk_interaction(disk, trajectory, a, mu, cons, n=2):
     radii = trajectory[:, 1]
     carts = mm.sph2cart_vec(trajectory, a)
     diskmask = disk.isinDisk(carts, radii)
-    dists = np.linalg.norm(np.diff(carts, axis=0)[:, 1:4], axis=-1)[diskmask]
-    densities = disk.volume_density(carts[diskmask], radii[diskmask], n)
-    dm = densities * 16.0*np.pi*(mu**2) * dists
+    dists = np.linalg.norm(np.diff(carts, axis=0)[:, 1:4], axis=-1)
+    dists = np.append(dists, dists[0])
+    densities = disk.volume_density(carts, radii, n)
+    dm = (densities * 4*np.pi*(mu**2) * dists)[diskmask]
     dm_total = np.sum(dm)
     if dm_total <= 0:
         return np.zeros(3)
@@ -132,21 +133,19 @@ def thickdisk_interaction(disk, trajectory, a, mu, cons, n=2):
 
     oris = np.cross(carts[diskmask, 1:4], carts[diskmask, 5:8])
     oris = oris / np.linalg.norm(oris, axis=1)[:, None]
-    incs = np.arctan2(np.hypot(oris[:, 0], oris[:, 1]), oris[:, 2])
+    incs = np.pi/2 - np.arctan2(np.hypot(oris[:, 0], oris[:, 1]), oris[:, 2])
     E, L, C = mm.schmidtcircle(radii[diskmask], incs, np.full_like(incs, a))
 
     # Changes in specific E and Lz
-    dE = (np.dot(dm, E) - dm_total*cons[0]) / M_new
-    dLz = (np.dot(dm, L) - dm_total*cons[1]) / M_new
+    dE = (cons[0] * mu + np.dot(dm, E))/M_new - cons[0]
+    dLz = (cons[1] * mu + np.dot(dm, L))/M_new - cons[1]
 
     # Approximate disk angular momentum vectors
     Leff = np.sqrt(L**2 + C)
     L_disk_vec = np.sum(oris * (Leff*dm)[:, None], axis=0)
 
     # Estimate secondary angular momentum direction
-    pos = carts[-1, 1:4]
-    vel = carts[-1, 5:8]
-    L_old_dir = oris[-1]
+    L_old_dir = disk.get_orientation(trajectory[-1, 0])
     L_old_dir /= np.linalg.norm(L_old_dir)
     Leff_old = np.sqrt(cons[1]**2 + cons[2]) * L_old_dir 
     Leff_new = np.linalg.norm((mu*Leff_old + L_disk_vec) / M_new)

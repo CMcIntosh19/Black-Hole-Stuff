@@ -14,9 +14,9 @@ import re
 import psutil
 import random
 
-def last_index_write_time():
+def last_index_write_time(folder=None):
     try:
-        index = ml.load_index()
+        index = ml.load_index(folder)
     except Exception:
         # index is being written; treat as "just written"
         return time.time()
@@ -84,7 +84,7 @@ def run_single_inspiral(inspiral_cfg, write_poll=20.0, min_spacing=30.0, folder=
     # ---- Load latest checkpoint ONCE ----
     heartbeat("Searching index for pre-existing chunks...")  
     with lock:
-        index = ml.load_index()
+        index = ml.load_index(folder)
         
     refs = [
         name for name, dat in index.items()
@@ -97,7 +97,7 @@ def run_single_inspiral(inspiral_cfg, write_poll=20.0, min_spacing=30.0, folder=
 
     else:
         heartbeat("Pre-existing chunks found.")
-        ins = ml.load_emri_data(refs[-1], quiet=True, reconstruct=False)
+        ins = ml.load_emri_data(refs[-1], folder=folder, quiet=True, reconstruct=False)
         if (ins["plunge"] or ins["unbind"]) or (not ins["stop"] and len(ins["raw"]) < 10**7):
             heartbeat(f"{title} already completed!")
             stop_requested = True
@@ -174,7 +174,6 @@ def make_inspiral_str(cfg):
     defaults = {"a": 0.0,
                 "mu": 0.0,
                 "endflag": "min_radius < 0.5", 
-                "mass": 1.0, 
                 "err_target": 1e-12, 
                 "label": "default", 
                 "cons": False, 
@@ -253,7 +252,7 @@ def main():
     polls = np.random.uniform(0.5, 6, len(inspiral_cfgs))
     polls = np.cumsum(polls)
 
-    max_workers = min(len(inspiral_cfgs), max(1, int(os.cpu_count()//3)))
+    max_workers = min(len(inspiral_cfgs), 8) #10)  #max(1, int(os.cpu_count()//3)))
     print(f"Preparing {max_workers} workers.", flush=True)
 
     processes = []
