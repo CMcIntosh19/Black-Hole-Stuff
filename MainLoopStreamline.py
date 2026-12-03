@@ -240,7 +240,7 @@ def EMRIGenerator(a,
         label = f"p{r0 * (1 - e**2):.3f}e{e:.3E}\u03C0{inc/np.pi:.3f}a{a}-{body.label}"
     
     #Main Loop
-    dTau = PERIOD / (360 * 60)
+    dTau = np.real(PERIOD / (360 * 60))
     proper_time = np.full(capacity, np.nan)
     proper_time[0] = 0
     plunge, unbind = False, False
@@ -369,6 +369,7 @@ def EMRIGenerator(a,
                 # Adjust dTau for our amazing adaptive timestep; the smaller our error, the larger we'll make dTau and vice versa
                 # Except we don't want to accidentally skip over cool stuff, so we choose an approximate maximum of 4% of a circular period (very rough estimate)
                 dTau = np.sign(dTau) * min(abs(dTau) * abs(err_target / (err_calc + (err_target/100)))**(0.2), PERIOD * 0.04)
+                dTau = np.real_if_close(dTau)
 
                 # If some kind of nonsense happened in the Runge-Kutta, try increasing dTau by a bunch
                 # In the hopes it gives you a real answer that will shrink to a good one if necessary

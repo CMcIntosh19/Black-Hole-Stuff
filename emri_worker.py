@@ -6,6 +6,7 @@ import time
 import signal
 import numpy as np
 import MainLoopStreamline as ml
+import Secondary as sec           # Keep this in!
 from email.utils import parsedate_to_datetime
 from multiprocessing import Process, Lock
 import argparse
@@ -169,10 +170,14 @@ def format_value(val):
 
     return repr(val)
 
+def format_constructor(constructor, kwargs):
+    args = ", ".join(f"{key}={format_value(value)}" for key, value in kwargs.items())
+    return f"{constructor}({args})"
+
 def make_inspiral_str(cfg):
     # Go through this list of accepted inputs
     defaults = {"a": 0.0,
-                "mu": 0.0,
+                "body": {"mass": 0.0},
                 "endflag": "min_radius < 0.5", 
                 "err_target": 1e-12, 
                 "label": "default", 
@@ -186,20 +191,29 @@ def make_inspiral_str(cfg):
                 "skip_tar": 0,
                 "force_stop": "should_stop",
                 } 
-    
-    insp_str = "ml.EMRIGenerator("
-    for keyword, value in defaults.items():
-        if keyword in cfg.keys():
-            value = cfg[keyword]
 
-        f_value = format_value(value)
-        if keyword == "label":
-            if "'" not in f_value:
-                f_value = f"'{f_value}'"
-        insp_str += f"{keyword} = {f_value}, "
-    insp_str += ")"
+    args = []
+
+    for keyword, default in defaults.items():
+        value = cfg.get(keyword, default)
+
+        if keyword == "body":
+            if "body" not in cfg and "mu" in cfg:
+                value = {"mass": cfg["mu"]}
+            f_value = format_constructor("sec.SchwarzschildBH", value)
+
+        elif keyword in ("label", "endflag"):
+            f_value = repr(value)
+
+        else:
+            f_value = format_value(value)
+
+        args.append(f"{keyword} = {f_value}")
+
+    insp_str = "ml.EMRIGenerator(" + ", ".join(args) + ")"
 
     return insp_str
+
 
 # ----------- Main launcher -----------
 

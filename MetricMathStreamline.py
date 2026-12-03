@@ -1855,10 +1855,13 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label):
      4-element numpy array of floats
         change in orbital characteristics (energy, cartesian components of L) per unit mass 
     '''
-    if (ind2 - ind1 - 10) > 2:
+    if (ind2 - ind1) > 10:
         states = np.array(states)
         sphere, time = states[:, 1:4], states[:, 0] - states[0,0]
         int_sphere, int_time = interpolate3(sphere, time)
+        if len(int_time) < 11:
+            # Interpolation stuff is too small! just pass zeros for now
+            return np.zeros(3)
         div = np.mean(np.diff(int_time))
         quad = trace_ortholize_njit(int_sphere, a)
         delta = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
