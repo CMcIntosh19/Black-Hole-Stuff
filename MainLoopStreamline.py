@@ -47,6 +47,7 @@ def EMRIGenerator(a,
                   veltrue=False, 
                   verbose=1, 
                   skip_tar=0, 
+                  pure=False,
                   force_stop=None):
     '''
     Generates orbit
@@ -102,6 +103,8 @@ def EMRIGenerator(a,
     skip_tar : int, optional
         Allows the geodesic to run for N + 1 radial orbits before evaluating losses due to radiation reaction. 
         The default is 0, which corresponds to a single orbit.
+    pure : bool, optional
+        Fully disables the update portion, leaving only geodesic evolution. Defaults to False.
     force_stop : function, optional
         really only used for the multiprocessing stuff
 
@@ -423,7 +426,7 @@ def EMRIGenerator(a,
                 #register when we've gone 1% of a radial orbit past pot_min
                 trigger = False
                 concount = time.perf_counter()
-                update = True
+                update = pure or True
                 if np.sign(new_step[1] - pot_min) != orbitside:
                     orbitside *= -1
                 if force_stop is not None:
@@ -431,22 +434,26 @@ def EMRIGenerator(a,
                         err_flag = 1
                         raise KeyboardInterrupt
                 # Radiation Reaction section
-                rr_dcons = np.zeros(3)
-                if mu != 0.0:
-                    condate = True
-                    rr_dcons = mm.peters_integrate(all_states[int(np.real(tracker[j][-1])):i], 
-                                                   a, 
-                                                   mu, 
-                                                   ctx.j, 
-                                                   i, 
-                                                   all_states[int(np.real(tracker[j+1][-1]))], 
-                                                   constants[j], 
-                                                   label)
-
-                ch_cons = constants[j] + rr_dcons # + other components
+                ch_cons = constants[j]
                 dm = 0.0
+                if not pure:
+                    if mu != 0.0:
+                        condate = True
+                        rr_dcons = mm.peters_integrate(all_states[int(np.real(tracker[j][-1])):i], 
+                                                       a, 
+                                                       mu, 
+                                                       ctx.j, 
+                                                       i, 
+                                                       all_states[int(np.real(tracker[j+1][-1]))], 
+                                                       constants[j], 
+                                                       label)
+                        ch_cons += rr_dcons
+
                 # The part that actually changes the state
-                if not np.array_equal(constants[j], ch_cons) and dm == 0.0:
+                # If the constants haven't changed and the mass hasn't changed, just use that old state
+                if np.array_equal(constants[j], ch_cons) and dm == 0.0:
+                    new_step = all_states[int(np.real(tracker[j+1][-1]))]
+                else:
                     new_step_hold = mm.recalc_state3(ch_cons, all_states[int(np.real(tracker[j+1][-1]))], a, tol=err_target)
 
                     if radial_fail == 0 and new_step_hold is False:
@@ -532,15 +539,14 @@ def EMRIGenerator(a,
                         new_step = np.copy(new_step_hold)
 
                     confull.append(time.perf_counter() - concount)
-                else:
-                    new_step = all_states[int(np.real(tracker[j+1][-1]))]
+                    
             #Initializing for the next step
             #Updates the constants based on the calculated derivatives, then updates the state velocities based on the new constants.
             #Only happens the step before the derivatives are recalculated.
             
             upcount = time.perf_counter()
             #Update stuff!
-            if (update == True):
+            if update:
                 skip_count = 0
                 if condate:
                     new_cons = ch_cons

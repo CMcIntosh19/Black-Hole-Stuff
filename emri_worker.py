@@ -189,8 +189,8 @@ def make_inspiral_str(cfg):
                 "veltrue": False, 
                 "verbose": 0,
                 "skip_tar": 0,
-                "force_stop": "should_stop",
-                } 
+                "pure": False,
+                "force_stop": "should_stop"} 
 
     args = []
 

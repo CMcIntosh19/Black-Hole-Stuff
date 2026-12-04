@@ -16,7 +16,7 @@ import pandas as pd
 
 eval_budget = 3000
 # l is the length of points I already have
-batch_size = lambda l: int(np.clip(0.05 * l, 20, 100))
+batch_size = lambda l: int(np.clip(0.1 * l, 20, eval_budget/5))
 
 # Make initial grid
 n = int(np.sqrt(batch_size(eval_budget)))
@@ -98,6 +98,10 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
             writer.writerow(["generation", "a", "mu", "R_p", "dt", "p", "dp", "e", "de", "inc", "dinc", "E", "dE", "L", "dL", "C", "dC"])
         for filename in filenames:
             data = ml.load_emri_data(filename, data_folder)
+            if data["stop"]:
+                # Don't include screwed up points
+                ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
+                continue
 
             radial_ratio = data["name"].split()[-1]
             dt = data["tracktime"][-1] - data["tracktime"][0]
@@ -133,10 +137,14 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
 
     # Get values - this part will probably be edited as I allow
     #   the parameter space to get larger
-    values = np.column_stack([big_data["dp"], 
-                              big_data["de"], 
-                              big_data["dinc"]])
-    values = values / (mu * np.array(big_data["dt"])[:, None])
+    full_L = np.sqrt(big_data["L"]**2 + big_data["C"])
+    values = np.column_stack([big_data["dE"]/(big_data["dt"] * big_data["E"]), 
+                              big_data["dL"]/(big_data["dt"] * full_L), 
+                              (big_data["L"]*big_data["dL"] + 0.5*big_data["C"])/(big_data["dt"] * full_L**2)])
+
+    atol = np.array([1e-6, 1e-6, 1e-6])
+    rtol = np.array([0.05, 0.05, 0.05])
+    #values = values / (mu * np.array(big_data["dt"])[:, None])
 
     # Use different types of interpolation to predict values in the parameter space
     linear = spinter.LinearNDInterpolator(points, values)
@@ -160,14 +168,13 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
     #   Doesn't properly cover the space for some reason
     randos = np.random.random((max(1000, 10 * num), points.shape[1]))
     candidates = np.vstack((candidates, randos))
+
     predictions = np.array([linear(candidates),
                             nearest_neighbor(candidates),
                             rbf(candidates)])
     # Candidates where predictions disagree the most are the most interesting
     std_disagreement = np.std(predictions, axis=0)
     # deal with differing scales on the different values - these are MADE UP NUMBERS
-    atol = np.array([1e-6, 1e-8, 1e-9])
-    rtol = np.array([0.01, 0.05, 0.05])
     max_preds = np.max(np.abs(predictions), axis=0)
     scale = atol + rtol * max_preds
     normed = std_disagreement / scale

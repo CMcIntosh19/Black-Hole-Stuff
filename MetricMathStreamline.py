@@ -1833,7 +1833,7 @@ def trace_ortholize_njit(pos_list, a=0):
 
     return qmom
 
-def peters_integrate(states, a, mu, ind1, ind2, state, constants, label):
+def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=False):
     '''
     Calculates change in characteristic orbital values from path of test particle through space 
 
@@ -1901,7 +1901,7 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label):
 
         # If the sign of the radial velocity doesn't match (fully in the wrong phase of the orbit)
         # Just grab index -5 and take basically the whole thing
-        if np.sign(drdt[5]) != np.sign(drdt[ref_ix]):
+        if (np.sign(drdt[5]) != np.sign(drdt[ref_ix])) or test:
             ref_ix = -5
         dt2 = dt2[5:ref_ix]
         dt3 = dt3[5:ref_ix]
