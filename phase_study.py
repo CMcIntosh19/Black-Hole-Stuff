@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 
-p0, e0, inc0, a = 5, 0.7, np.pi/6, 0.9
+p0, e0, inc0, a = 12, 0.6, np.pi/3, 0.7
 mu = 1e-5
 r0 = p0/(1 - e0**2)
 period = 2 * np.pi / (np.sqrt(1 - 6/r0 + 8*a/(r0**1.5) + 8*(a**2)/(r0*r0)) / (r0**1.5 + a))

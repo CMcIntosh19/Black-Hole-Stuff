@@ -14,8 +14,9 @@ import sympy as sp
 from numba import njit
 from tqdm import tqdm
 import warnings
-from scipy.optimize import brentq
 from itertools import product
+from scipy.integrate import quad_vec
+from scipy.special import ellipk, elliprd, elliprj
 
 def find_rmb(spin):
     '''
@@ -2380,6 +2381,159 @@ def freqs_finder3(a, cons = False, params=False):
     if a == 0.0:
         wt = wp
     return np.array([wr, wt, wp])/g
+
+def Jfunc2(x, p, e, a, E, L, C):
+
+    r0 = p / (1 - e**2)
+    A = 1 - E**2
+    u = 1 + e*np.cos(x)
+
+    return (A*(1 - e**2)
+            + 2*(A - 1/r0)*u
+            + (A*(3 + e**2)/(1 - e**2) 
+               - 4/p
+               + (a**2*A + L**2 + C)/(r0*p))*u**2)
+
+def freqs_finder4(a, cons=None, params=None, epsabs=1e-11, epsrel=1e-11, cyclic=False):
+    """
+    Calculate coordinate-time fundamental frequencies
+    of a bound Kerr geodesic using Schmidt's formalism.
+
+    Returns
+    -------
+    ndarray
+        [Omega_r, Omega_theta, Omega_phi]
+
+        Angular frequencies by default.
+        Cyclic frequencies if cyclic=True.
+
+        Invalid or unsupported orbits return NaNs.
+    """
+
+    invalid = np.full(3, np.nan)
+
+    # =========================
+    # Constants of motion
+    # =========================
+    if cons is not None:
+        E, L, C = cons
+    elif params is not None:
+        r0, e, inc = params
+        E, L, C = schmidtparam3(r0, e, inc, a)
+    else:
+        raise ValueError("Must provide cons or params")
+
+    if not np.all(np.isfinite([E, L, C, a])):
+        return invalid
+
+    if not (0 < E < 1) or abs(a) > 1:
+        return invalid
+
+    if C < 0:
+        return invalid
+
+    A = 1 - E**2
+
+    # =========================
+    # Polar motion
+    # =========================
+
+    B2 = a**2 * A
+    S = B2 + C + L**2
+    disc = S**2 - 4*B2*C
+    if disc < 0:
+        return invalid
+
+    D = 0.5*(S + np.sqrt(disc))
+    if D <= 0:
+        return invalid
+    
+    zm2 = C/D
+    k = B2*zm2/D
+    if not (0 <= zm2 <= 1 and 0 <= k < 1):
+        return invalid
+
+    # Exactly polar orbits require special treatment
+    if zm2 == 1:
+        return invalid
+
+    # =========================
+    # Radial turning points
+    # =========================
+
+    Rcoeff = np.array([-A, 2.0, -a**2*A - L**2 - C, 2*((a*E - L)**2 + C), -C*a**2])
+    roots = np.roots(Rcoeff)
+    if np.any(np.abs(roots.imag / np.linalg.norm(roots.real)) > 1e-7):
+        return invalid
+
+    r4, r3, ri, ro = np.sort(roots.real)
+    rplus = 1 + np.sqrt(1 - a**2)
+
+    if ri <= rplus or ro < ri:
+        return invalid
+
+    if ri <= r3:
+        return invalid
+
+    e = (ro - ri)/(ro + ri)
+    p = 2*ro*ri/(ro + ri)
+
+    # =========================
+    # Radial integrals
+    # =========================
+
+    def integrands(x):
+        u = 1 + e*np.cos(x)
+        invr = u/p
+        r2 = 1/invr**2
+        J = Jfunc2(x, p, e, a, E, L, C)
+        H = 1 - 2*invr + a**2*invr**2
+        G = L - 2*(L - a*E)*invr
+        F = (E + a**2*E*invr**2 - 2*a*(L - a*E)*invr**3)
+
+        if J <= 0 or H <= 0:
+            return np.full(4, np.nan)
+
+        X = 1/np.sqrt(J)
+
+        return X*np.array([1, r2, G/H, r2*F/H])
+
+    vals, err = quad_vec(integrands, 0.0, np.pi, epsabs=epsabs, epsrel=epsrel)
+
+    Xt, Yt, Zt, Wt = vals
+
+    if not np.all(np.isfinite(vals)):
+        return invalid
+
+    # =========================
+    # Elliptic integrals
+    # =========================
+
+    Kk = ellipk(k)
+
+    # Pi(zm2, k) - K(k)
+    PminusK = (zm2/3 * elliprj(0, 1-k, 1, 1-zm2))
+
+    # a^2*zp^2 * (K(k) - E(k))
+    polar_term = ((a**2)*zm2/3 * elliprd(0, 1-k, 1))
+
+    # =========================
+    # Coordinate-time frequencies
+    # =========================
+
+    denom = Wt*Kk + E*Xt*polar_term
+    wr = np.pi*p*Kk / ((1-e**2)*denom)
+    wt = np.pi*np.sqrt(D)*Xt / (2*denom)
+    wp = (Zt*Kk + L*Xt*PminusK) / denom
+    freqs = np.array([wr, wt, wp])
+
+    if not np.all(np.isfinite(freqs)):
+        return invalid
+
+    if cyclic:
+        freqs /= 2*np.pi
+
+    return freqs
 
 def root_getter(E, L, C, spin):
     E, L, C = np.fix(1e13*np.array([E, L, C]))*1e-13
