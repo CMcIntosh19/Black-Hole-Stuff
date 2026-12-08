@@ -16,18 +16,24 @@ import pandas as pd
 
 eval_budget = 3000
 # l is the length of points I already have
-batch_size = lambda l: int(np.clip(0.1 * l, 20, eval_budget/5))
+batch_size = lambda l: int(np.clip(0.1 * l, 20, np.sqrt(eval_budget)))
 
 # Make initial grid
-n = int(np.sqrt(batch_size(eval_budget)))
-spins = [0.0]
+n = 3
+
+spins = np.linspace(0, 0.99, n)
 radial_ratios = np.round(np.geomspace(1.01, 20, n), 2)
 eccentricities = np.round(np.linspace(0.01, 0.99, n), 2)
-inclinations = np.deg2rad([45])
+inclinations = np.deg2rad(np.linspace(-np.pi/2, np.pi/2, n))
+radial_phase = np.linspace(0, 2*np.pi, n)
+polar_phase = np.linspace(0, 2*np.pi, n)
+
 bounds = np.array([[np.min(param), np.max(param)] for param in [spins,
                                                                 radial_ratios,
                                                                 eccentricities,
-                                                                inclinations]])
+                                                                inclinations, 
+                                                                radial_phase,
+                                                                polar_phase]])
 mu = 1e-6
 n_radial = 10
 tol = 1e-14
@@ -40,16 +46,18 @@ YAML_WORKER = Path(__file__).resolve().parent / "yamls/param_study_tmp.yaml"
 
 # Folder where full data will be saved before deletion
 DATA_FOLDER = Path("D:\\EMRIData\\saved_sims")
+#DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
 
 # Final csv file
 CSV_FILE = Path("D:\\EMRIData\\param_study_output.csv")
+#CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
 
 def write_to_yamls(points, yamls):
     valids = 0
     lines = []
     # Write a YAML entry for each 
     for ix in range(len(points)):
-        a, R_p, e, inc = points[ix]
+        a, R_p, e, inc, X_r, X_t = points[ix]
         sep = mm.get_sep_inc(a, inc, 100)
         mask = abs(sep["e"] - e) < 0.005
         poly = np.polyfit(sep["e"][mask], sep["p"][mask], 3)
@@ -63,6 +71,7 @@ def write_to_yamls(points, yamls):
         entry += f'    a: {a}\n'
         entry += f'    mu: {mu}\n'
         entry += f'    params: [{p}, {e}, {inc}]\n'
+        entry += f'    phase: [{X_r}, {X_t}, 0.0]\n'
         entry += f'    err_target: 1e-14\n'
         lines.append(entry)
         valids += 1
@@ -95,7 +104,7 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
     with open(csv_data, "a", newline="") as f:
         writer = csv.writer(f)
         if generation == 0:
-            writer.writerow(["generation", "a", "mu", "R_p", "dt", "p", "dp", "e", "de", "inc", "dinc", "E", "dE", "L", "dL", "C", "dC"])
+            writer.writerow(["generation", "mu", "a", "R_p", "p", "e", "inc", "X_r", "X_t", "dt", "E", "dE", "Lz", "dLz", "C", "dC"])
         for filename in filenames:
             data = ml.load_emri_data(filename, data_folder)
             if data["stop"]:
@@ -104,25 +113,29 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
                 continue
 
             radial_ratio = data["name"].split()[-1]
+            p, e, inc = data["inputs"][8]
+            X_r, X_t, _ = data["inputs"][10]
             dt = data["tracktime"][-1] - data["tracktime"][0]
 
-            row = [generation, data["spin"], mu, radial_ratio, dt]
-            for thing in ["p", "e", "inc", "energy", "phi_momentum", "carter"]:
-                row.append(np.real(data[thing][0]))
-                row.append(np.real((data[thing][-1] - data[thing][0])/(dt * mu)))
+            row = [generation, mu, data["spin"], radial_ratio, p, e, inc, X_r, X_t, dt]
+            for thing in ["energy", "phi_momentum", "carter"]:
+                row.append(data[thing][0])
+                row.append((data[thing][-1] - data[thing][0]))
 
             writer.writerow(row)
             del data
             ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
 
-def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
+def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, explore=0.25):
     big_data = pd.read_csv(csv_data)
 
     # Get normalized points
     points = np.column_stack([big_data["a"],
                               big_data["R_p"],
                               big_data["e"],
-                              big_data["inc"]])
+                              big_data["inc"],
+                              big_data["X_r"],
+                              big_data["X_t"]])
     lower = bounds[:, 0]
     width = bounds[:, 1] - lower
     mask = width != 0.0
@@ -137,24 +150,24 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
 
     # Get values - this part will probably be edited as I allow
     #   the parameter space to get larger
-    full_L = np.sqrt(big_data["L"]**2 + big_data["C"])
+    full_L = np.sqrt(big_data["Lz"]**2 + big_data["C"])
     values = np.column_stack([big_data["dE"]/(big_data["dt"] * big_data["E"]), 
-                              big_data["dL"]/(big_data["dt"] * full_L), 
-                              (big_data["L"]*big_data["dL"] + 0.5*big_data["C"])/(big_data["dt"] * full_L**2)])
+                              big_data["dLz"]/(big_data["dt"] * full_L), 
+                              (big_data["Lz"]*big_data["dLz"] + 0.5*big_data["dC"])/(big_data["dt"] * full_L**2)])
 
-    atol = np.array([1e-6, 1e-6, 1e-6])
+    atol = np.array([4e-15, 5e-14, 7e-14])
     rtol = np.array([0.05, 0.05, 0.05])
     #values = values / (mu * np.array(big_data["dt"])[:, None])
 
     # Use different types of interpolation to predict values in the parameter space
-    linear = spinter.LinearNDInterpolator(points, values)
+    tri = Delaunay(points)
+    linear = spinter.LinearNDInterpolator(tri, values)
     nearest_neighbor = spinter.NearestNDInterpolator(points, values)
     rbf = spinter.RBFInterpolator(points, values, 
-                                  neighbors=30, kernel="thin_plate_spline",
+                                  neighbors=35, kernel="thin_plate_spline",
                                   smoothing = 1e-8)
 
     # Get the edges that connect each existing point
-    tri = Delaunay(points)
     edges = set()
     for simplex in tri.simplices:
         for i, j in combinations(simplex, 2):
@@ -198,11 +211,6 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
     # Determine how many points are for refining the grid,
     #   and how many points are for exploring other spots
     num = min(num, len(candidates))
-    hull = ConvexHull(points)
-    # Put the exploration fraction higher if we don't take up a lot of the
-    #   allowed parameter space
-    coverage = hull.volume  # parameter space volume is always 1, so this is a fraction of that
-    explore = max(0.1, 1.0 - coverage)
     n_explore = int(round(explore * num))
     n_refine = num - n_explore
 
@@ -241,10 +249,13 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100):
     for _ in range(n_explore):
         priority = np.where(available, separation, -np.inf)
         idx = np.argmax(priority)
+        if priority[idx] <= min_spacing:
+            break
         selected.append(idx)
         available[idx] = False
         separation = np.minimum(separation,
                                 np.linalg.norm(candidates - candidates[idx], axis=1))
+
     candidates = candidates[selected]
 
     true_candidates = np.tile(lower, (len(candidates), 1))
@@ -258,7 +269,7 @@ for file_path in [YAML_MASTER, YAML_WORKER, CSV_FILE]:
     if os.path.isfile(file_path):
         file_path.unlink()
 
-candidates = list(product(spins, radial_ratios, eccentricities, inclinations))
+candidates = list(product(spins, radial_ratios, eccentricities, inclinations, radial_phase, polar_phase))
 counter = 0
 generation = 0
 

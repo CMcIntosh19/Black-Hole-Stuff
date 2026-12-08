@@ -360,7 +360,7 @@ def zamo_tetrads(pos, a):
 
     return tet_to_kerr, kerr_to_tet
 
-def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=False):
+def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=False, phase=False):
     '''
     Creates and normalizes an input state vector according to kerr metric given a variety of inputs
 
@@ -378,6 +378,9 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
         Semilatus rectum (GU distance), eccentricity, inclination (pi/2 as equatorial, negative values correspond to retrograde motion)
     pos : 4-element list/array of floats
         initial 4-position of particle
+    phase : 3-element list/array of floats
+        initial phase angles of radial, polar, and axial motion; axial phase just corresponds to phi position
+        r = p / (1 + e cos(X_r)); theta = pi/2 - (pi/2 - inc) * cos(X_t)
     Returns
     -------
     new : 8 element numpy array
@@ -398,12 +401,21 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
                 w = (2*pos[1]*a / (rho2*tri + 2*pos[1]*(a*a + pos[1]*pos[1])))
                 new = np.array([*pos[:4], 1/np.sqrt(al2), 0.0, 0.0, w/np.sqrt(al2)])  
         else:
-            E, L, C = cons
-            R = np.array([ E**2 - 1, 2, (a**2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)])
-            turns = np.roots(R)
-            turns = np.sort(turns.real[abs(turns.imag)<1e-14])
-            flats = np.sort(np.real(np.roots(np.polyder(R))))
-            pos = np.array([0.0, flats[-1], np.pi/2, 0.0])
+            turns, flats, zs = root_getter(*cons, a)
+            ri, ro = turns[-2:]
+            p, e = 0.5 * ri * ro / (ro + ri), (ro - ri)/(ro + ri)
+            inc = np.sign(cons[1])*np.arccos(min(1.0, np.mean(np.abs(zs[1:3]))))
+            if np.shape(phase) == (3,):
+                X_r, X_t, X_p = phase
+                r = p / (1 + e * np.cos(X_r))
+                theta = np.pi/2 - (np.pi/2 + inc) * np.cos(X_t)
+                phi = X_p
+                r_dot = r * r * e * np.sin(X_r) / p
+                theta_dot = (np.pi/2 + inc) * np.sin(X_t)
+                phi_dot = np.sign(cons[1])
+                pos = [0.0, r, theta, phi, 1, r_dot, theta_dot, phi_dot]  
+            else:
+                pos = np.array([0.0, p, np.pi/2, 0.0])
             new = recalc_state3(cons, pos, a)
 
     elif np.shape(params) == (3,):
@@ -414,10 +426,20 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
             print("Non-viable parameters, plung")
             return set_u_kerr(a, params=[find_rms(a), 0.2, np.pi/2])
         if np.shape(pos) != (4,):
-            E, L, C = cons
-            R = np.array([ E**2 - 1, 2, (a**2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)])
-            flats = np.real(np.roots(np.polyder(R)))
-            pos = np.array([0.0, max(flats), np.pi/2, 0.0])
+            p, e, inc = params
+            if np.shape(phase) == (3,):
+                X_r, X_t, X_p = phase
+                r = p / (1 + e * np.cos(X_r))
+                theta = np.pi/2 - (np.pi/2 - inc) * np.cos(X_t)
+                phi = X_p
+                r_dot = r * r * e * np.sin(X_r) / p
+                theta_dot = (np.pi/2 + inc) * np.sin(X_t)
+                phi_dot = np.sign(cons[1])
+                pos = [0.0, r, theta, phi, 1, r_dot, theta_dot, phi_dot] 
+            else:
+                E, L, C = cons
+                R = np.array([ E**2 - 1, 2, (a**2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)])
+                pos = np.array([0.0, p, np.pi/2, 0.0])
         new = recalc_state3(cons, pos, a)
         tick = 0
         while type(new) == bool:

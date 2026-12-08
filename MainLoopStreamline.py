@@ -44,6 +44,7 @@ def EMRIGenerator(a,
                   vel4=False, 
                   params=False, 
                   pos=False, 
+                  phase=False,
                   veltrue=False, 
                   verbose=1, 
                   skip_tar=0, 
@@ -92,6 +93,8 @@ def EMRIGenerator(a,
             pi/2 corresponds to an equatorial prograde orbit, 0 to a polar orbit, and -pi/2 to an equatorial retrograde orbit.
     pos : 4-element list/array of floats, optional
         Initial 4-position [t (geometric time), r (geometric distance), theta (radians), phi (radians)] of particle in Boyer-Lindquist coordinates. The default is False
+    phase : 3-element list/array of floats
+            initial phase angles of radial, polar, and axial motion; axial phase just corresponds to phi position. Defaults to False.
     veltrue : 4-element list/array of floats, optional
         Initial contravariant four-velocity [u^t, u^r, u^theta, u^phi] in Boyer-Lindquist coordinates, where u^mu = dx^mu/dtau. 
             Components are expressed in geometric units (G = c = M = 1). The default is False.
@@ -188,7 +191,7 @@ def EMRIGenerator(a,
                  "Cannot Fit Radial Fail Polynomials",
                  "Cannot Correct Radial Fail Constants"]
     
-    inputs = [a, body.inputs, endflag, err_target, label, cons, velorient, vel4, params, pos, veltrue]     #Grab initial input in case you want to run the continue function
+    inputs = [a, body.inputs, endflag, err_target, label, cons, velorient, vel4, params, pos, phase, veltrue]     #Grab initial input in case you want to run the continue function
     inputs = [entry.tolist() if type(entry) == np.ndarray else entry for entry in inputs]                  #Convert numpy arrays to lists so that JSON doesn't complain      
 
     capacity = 1000000
@@ -204,7 +207,7 @@ def EMRIGenerator(a,
     else:
         if verbose:
             print("Normalizing initial state")
-        all_states[0], cons = mm.set_u_kerr(a, cons, velorient, vel4, params, pos)      #normalize initial state so it's actually physical
+        all_states[0], cons = mm.set_u_kerr(a, cons, velorient, vel4, params, pos, phase)      #normalize initial state so it's actually physical
 
     metric, chris = mm.kerr_2(all_states[0], a)                                     #initial metric and christoffel symbols
     if type(cons) == bool:
@@ -767,6 +770,7 @@ INPUT_LABELS = {"Spin": None,
                                       "Eccentricity",
                                       "Polar Minimum (signed)"], 
                 "Position": None,
+                "Initial Phases": None,
                 "True Velocity": None}
 
 def make_index_metadata(inputs, stop, plunge, unbind, uncompressed, compressed, created=None):

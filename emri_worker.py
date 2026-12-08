@@ -186,6 +186,7 @@ def make_inspiral_str(cfg):
                 "vel4": False, 
                 "params": False, 
                 "pos": False, 
+                "phase": False,
                 "veltrue": False, 
                 "verbose": 0,
                 "skip_tar": 0,
