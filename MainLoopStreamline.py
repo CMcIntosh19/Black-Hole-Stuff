@@ -209,7 +209,6 @@ def EMRIGenerator(a,
             print("Normalizing initial state")
         all_states[0], cons = mm.set_u_kerr(a, cons, velorient, vel4, params, pos, phase)      #normalize initial state so it's actually physical
 
-    metric, chris = mm.kerr_2(all_states[0], a)                                     #initial metric and christoffel symbols
     if type(cons) == bool:
         cons = mm.getCons(all_states[0], a)
 
@@ -625,7 +624,6 @@ def EMRIGenerator(a,
             stop = True
             break
 
-
     if verbose > 0 and verbose < 3:
         pbar.close()
     
@@ -640,14 +638,18 @@ def EMRIGenerator(a,
     asc_node, asc_node_time = np.array([]), np.array([])
     des_node, des_node_time = np.array([]), np.array([])
     interval = mm.check_interval_vec(all_states, a)
-    if max(all_states[:,2]) - min(all_states[:,2]) > 1e-15:
-        cos2theta = np.cos(all_states[:, 2])**2
-        ind_cross = argrelmin(cos2theta)
-        ind2 = ind_cross[0][::2] if all_states[ind_cross[0][0], 6] < 0.0 else ind_cross[0][1::2]
-        ind3 = ind_cross[0][1::2] if all_states[ind_cross[0][0], 6] < 0.0 else ind_cross[0][::2]
+    try:
+        if max(all_states[:,2]) - min(all_states[:,2]) > 1e-15:
+            cos2theta = np.cos(all_states[:, 2])**2
+            ind_cross = argrelmin(cos2theta)
+            ind2 = ind_cross[0][::2] if all_states[ind_cross[0][0], 6] < 0.0 else ind_cross[0][1::2]
+            ind3 = ind_cross[0][1::2] if all_states[ind_cross[0][0], 6] < 0.0 else ind_cross[0][::2]
 
-        asc_node, asc_node_time = all_states[ind2,3] - 2*np.pi*np.arange(len(ind2)), all_states[ind2,0] #subtract the normal phi advancement
-        des_node, des_node_time = all_states[ind3,3] - 2*np.pi*np.arange(len(ind3)), all_states[ind3,0] #subtract the normal phi advancement
+            asc_node, asc_node_time = all_states[ind2,3] - 2*np.pi*np.arange(len(ind2)), all_states[ind2,0] #subtract the normal phi advancement
+            des_node, des_node_time = all_states[ind3,3] - 2*np.pi*np.arange(len(ind3)), all_states[ind3,0] #subtract the normal phi advancement
+    except:
+        print("WHAT THE HELL. IT'S EMPTY.", label)
+        pass
 
     if verbose == 3:
         print("There were " + str(compErr) + " issues with complex roots/turning points.")

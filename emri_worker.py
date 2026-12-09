@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from datetime import datetime, timedelta
 import signal
 import numpy as np
 import MainLoopStreamline as ml
@@ -14,6 +15,7 @@ import yaml
 import re
 import psutil
 import random
+import msvcrt
 
 def last_index_write_time(folder=None):
     try:
@@ -267,15 +269,48 @@ def main():
     polls = np.random.uniform(0.5, 6, len(inspiral_cfgs))
     polls = np.cumsum(polls)
 
-    max_workers = min(len(inspiral_cfgs), 8) #10)  #max(1, int(os.cpu_count()//3)))
+    max_workers = min(len(inspiral_cfgs), min(10, int(2 * os.cpu_count()//3))) 
     print(f"Preparing {max_workers} workers.", flush=True)
 
     processes = []
     active = []
+    worker_info = {}
 
-    #counter = 0
+    def print_status():
+        now = time.monotonic()
+        alive = [proc for proc in active if proc.is_alive()]
+
+        print("\n========== Worker Status ==========", flush=True)
+        print(f"Active workers: {len(alive)} / {max_workers}")
+        print(f"Finished runs:  {len(processes) - len(alive)} / {len(inspiral_cfgs)}")
+        print(f"Started runs:   {len(processes)} / {len(inspiral_cfgs)}")
+
+        if shutdown_requested:
+            print("Mode: Shutting down")
+        elif main_drain_requested:
+            print("Mode: Draining")
+        else:
+            print("Mode: Normal operation")
+
+        print(f"\n{'PID':<9}{'Started':<14}{'Elapsed':<14}{'Label':<30}")
+
+        for proc in alive:
+            info = worker_info[proc.pid]
+            elapsed = str(timedelta(seconds=int(now - info["start_time"])))
+            started = info["created"].strftime("%H:%M:%S")
+            label = info["config"]["label"]
+            print(f"{proc.pid:<9}{started:<14}{elapsed:<14}{label:<30}")
+        print("===================================\n", flush=True)
+
+    def check_keyboard():
+        while msvcrt.kbhit():
+            key = msvcrt.getwch()
+            if key.lower() == "s":
+                print_status()
+
     for cfg, p in zip(inspiral_cfgs, polls):
-        while len(active) >= max_workers and not shutdown_requested:
+        while len(active) >= max_workers and (not shutdown_requested and not main_drain_requested):
+            check_keyboard()
             for proc in active[:]:
                 if not proc.is_alive():
                     proc.join()
@@ -287,16 +322,31 @@ def main():
 
         proc = Process(target=run_single_inspiral, args=(cfg, p, args.timeout, args.save_dir, lock))
         proc.start()
+        worker_info[proc.pid] = {"start_time": time.monotonic(),
+                                 "created": datetime.now(),
+                                 "config": cfg}
         lower_priority(proc)
         processes.append(proc)
         active.append(proc)
+        check_keyboard()
 
-    for proc in active[:]:
-        while proc.is_alive():
-            if shutdown_requested:
-                break
-            time.sleep(0.2)
-        proc.join()
+    #for proc in active[:]:
+    #    while proc.is_alive():
+    #        if shutdown_requested:
+    #            break
+    #        time.sleep(0.2)
+    #    proc.join()
+
+    while active and not shutdown_requested:
+        check_keyboard()
+
+        for proc in active[:]:
+            if not proc.is_alive():
+                proc.join()
+                active.remove(proc)
+
+        if active:
+            time.sleep(0.2)    
 
     if shutdown_requested:
         print("Shutting down workers...", flush=True)

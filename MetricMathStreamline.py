@@ -210,7 +210,10 @@ def kerr(state, a):
 def kerr_2(state, a):
     r, theta, a = np.real(state[1]), np.real(state[2]), np.real(a)
     sine, cosi = np.sin(theta), np.cos(theta)
-    cota = cosi/sine if abs(sine) >= 1e-15 else cosi/(np.sign(sine)*1e-15)
+    if abs(sine) >= 1e-15:
+        cota = cosi/sine
+    else:
+        cota = cosi/(np.sign(sine)*1e-15)
     rho2, tri = r**2 + (a*cosi)**2, r**2 - 2*r + a**2
     al2 = (rho2*tri)/(rho2*tri + 2*r*(a**2 + r**2))
     w = (2*r*a)/(rho2*tri + 2*r*(a**2 + r**2))
@@ -430,10 +433,10 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
             if np.shape(phase) == (3,):
                 X_r, X_t, X_p = phase
                 r = p / (1 + e * np.cos(X_r))
-                theta = np.pi/2 - (np.pi/2 - inc) * np.cos(X_t)
+                theta = np.pi/2 - (np.pi/2 - abs(inc)) * np.cos(X_t)
                 phi = X_p
                 r_dot = r * r * e * np.sin(X_r) / p
-                theta_dot = (np.pi/2 + inc) * np.sin(X_t)
+                theta_dot = (np.pi/2 + np.abs(inc)) * np.sin(X_t)
                 phi_dot = np.sign(cons[1])
                 pos = [0.0, r, theta, phi, 1, r_dot, theta_dot, phi_dot] 
             else:
@@ -1079,11 +1082,13 @@ def recalc_state3(constants, state, a, g=None, tol=1e-12):
     energy, lmom, cart = constants
     rad, theta = state[1], state[2]
 
-    sin_th = np.sin(theta)
     cos_th = np.cos(theta)
+    cos_th2 = cos_th**2
+    sin_th2 = 1 - cos_th**2
+    sin_th = np.sqrt(sin_th2)
 
     # Metric functions
-    sig = rad**2 + (a**2)*(cos_th**2)
+    sig = rad**2 + (a**2)*(cos_th2)
     tri = rad**2 - 2*rad + a**2
 
     # ===== Radial potential R(r) =====
@@ -1113,23 +1118,24 @@ def recalc_state3(constants, state, a, g=None, tol=1e-12):
     # ===== Polar potential Θ(θ) (stable form) =====
     if abs(sin_th) < 1e-14:
         print(f"Theta too close to pole; numerical instability: {theta:.4e}")
+        print("UH", state)
 
-    Theta = cart - cos_th**2 * (a**2 * (1 - energy**2) + (lmom**2) / (sin_th**2))
+    Theta = cart - (cart + a*a*(1 - energy**2) + lmom**2)*cos_th2 + a*a*(1 - energy**2)*cos_th2*cos_th2
 
     if Theta < -tol:
         eps = np.finfo(float).eps
-        term = cos_th**2 * (a*a*(1-energy*energy) + lmom*lmom/(sin_th*sin_th))
+        term = (cart + a*a*(1 - energy**2) + lmom**2)*cos_th2 + a*a*(1 - energy**2)*cos_th2*cos_th2
         theta_err = eps * (abs(cart) + abs(term))
-        #print(f"Theta potential negative: {Theta}, {theta_err}, {tol}")
+        print(f"Theta potential negative: {Theta}, {theta_err}, {tol}")
         #print(f"Extending geodesic section.")
         return None
     Theta = max(Theta, 0.0)
 
     # ===== First integrals =====
-    tlam = -a*(a*energy*(sin_th**2) - lmom) + ((rad**2 + a**2)/tri)*np.polyval(p_r, rad)
+    tlam = -a*(a*energy*(sin_th2) - lmom) + ((rad**2 + a**2)/tri)*np.polyval(p_r, rad)
     rlam = np.sqrt(R)
     thelam = np.sqrt(Theta)
-    philam = -(a*energy - (lmom/(sin_th**2))) + (a/tri)*np.polyval(p_r, rad)
+    philam = -(a*energy - (lmom/(sin_th2))) + (a/tri)*np.polyval(p_r, rad)
 
     # Convert to proper time
     ttau = tlam / sig

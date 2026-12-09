@@ -14,17 +14,17 @@ import csv
 from pathlib import Path
 import pandas as pd
 
-eval_budget = 3000
+eval_budget = 300
 # l is the length of points I already have
 batch_size = lambda l: int(np.clip(0.1 * l, 20, np.sqrt(eval_budget)))
 
 # Make initial grid
-n = 3
+n = 4
 
-spins = np.linspace(0, 0.99, n)
-radial_ratios = np.round(np.geomspace(1.01, 20, n), 2)
-eccentricities = np.round(np.linspace(0.01, 0.99, n), 2)
-inclinations = np.deg2rad(np.linspace(-np.pi/2, np.pi/2, n))
+spins = [0.0] # np.linspace(0, 0.99, n)
+radial_ratios = [3] #np.round(np.geomspace(1.01, 20, n), 2)
+eccentricities = [0.3] #np.round(np.linspace(0.01, 0.99, n), 2)
+inclinations = np.linspace(-np.pi/2, np.pi/2, n, endpoint=False)
 radial_phase = np.linspace(0, 2*np.pi, n)
 polar_phase = np.linspace(0, 2*np.pi, n)
 
@@ -46,17 +46,21 @@ YAML_WORKER = Path(__file__).resolve().parent / "yamls/param_study_tmp.yaml"
 
 # Folder where full data will be saved before deletion
 DATA_FOLDER = Path("D:\\EMRIData\\saved_sims")
-#DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
+DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
 
 # Final csv file
 CSV_FILE = Path("D:\\EMRIData\\param_study_output.csv")
-#CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
+CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
+
+COUNTER = 0
 
 def write_to_yamls(points, yamls):
+    global COUNTER
     valids = 0
     lines = []
     # Write a YAML entry for each 
     for ix in range(len(points)):
+        COUNTER += 1
         a, R_p, e, inc, X_r, X_t = points[ix]
         sep = mm.get_sep_inc(a, inc, 100)
         mask = abs(sep["e"] - e) < 0.005
@@ -65,7 +69,7 @@ def write_to_yamls(points, yamls):
         p = R_p * p_sep
         if p / (1 - e) > 500:
             continue
-        label  = f'param_study e {e} inc {inc} a {a} R_p {R_p}'
+        label  = f'param_study counter {COUNTER} X_r-{X_r/np.pi:.3f}pi X_t-{X_t/np.pi:.3f}pi inc-{inc/np.pi:.3f}pi R_p {R_p}'
         entry  = f'  - label: "{label}"\n'
         entry += f'    endflag: "rad_orbit > {n_radial}"\n'
         entry += f'    a: {a}\n'
@@ -269,7 +273,7 @@ for file_path in [YAML_MASTER, YAML_WORKER, CSV_FILE]:
     if os.path.isfile(file_path):
         file_path.unlink()
 
-candidates = list(product(spins, radial_ratios, eccentricities, inclinations, radial_phase, polar_phase))
+candidates = list(product(spins, radial_ratios, eccentricities, inclinations, (radial_phase[:-1] + 0.1)%(2*np.pi), (polar_phase[:-1] + 0.1)%(2*np.pi)))
 counter = 0
 generation = 0
 
