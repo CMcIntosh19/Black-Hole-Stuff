@@ -165,7 +165,7 @@ def EMRIGenerator(a,
         val = np.arccos(pre*min(1.0, abs((r0*(1 - e**2)/state[1] - 1)/(e + 1e-15)))) #add a little tiny bias to get rid of divide by zero errors
         if state[5] < 0:
             val = 2*np.pi - val
-        return val
+        return val.real
 
     endvars = {"time": lambda dat: dat.all_states[dat.i][0],
                "index": lambda dat: dat.i,
@@ -233,9 +233,6 @@ def EMRIGenerator(a,
     compErr = 0
     milestone = 0
     issues = []
-    orbitside = np.sign(all_states[0][1] - pot_min)
-    if orbitside == 0:
-        orbitside = -1
     
     orbCount = 0
     stop = False
@@ -418,7 +415,6 @@ def EMRIGenerator(a,
             # (hasn't triggered yet) and (((has just crossed potential minimum) and (it's been >75% of an orbit)) or ((orbit is very circular) and (it's been more than one orbit))
             if trigger == False and (((state[1] > pot_min and new_step[1] <= pot_min) and new_step[0] - tracker[j][-2] > PERIOD*0.75) or ((e <= 1e-4) and (new_step[0] - tracker[j][-2] > PERIOD))):
                 if skip_count == skip_tar:
-                    orbCount += 1
                     trigger = True
                     tracker[j+1] = [pot_min, e, inc, inner_turn, outer_turn, new_step[0], i]
                 else:
@@ -429,8 +425,6 @@ def EMRIGenerator(a,
                 trigger = False
                 concount = time.perf_counter()
                 update = pure or True
-                if np.sign(new_step[1] - pot_min) != orbitside:
-                    orbitside *= -1
                 if force_stop is not None:
                     if force_stop():
                         err_flag = 1
@@ -448,7 +442,7 @@ def EMRIGenerator(a,
                                                        i, 
                                                        all_states[int(np.real(tracker[j+1][-1]))], 
                                                        constants[j], 
-                                                       label)
+                                                       label)[:3]
                         ch_cons += rr_dcons
 
                 # The part that actually changes the state
@@ -586,8 +580,9 @@ def EMRIGenerator(a,
             proper_time[i] = proper_time[i-1] + old_dTau
             all_states[i] = new_step    #update position and velocity
             anomval = get_true_anom(new_step, r0, e) + orbCount*2*np.pi
-            if anomval - true_anom[i-1] < -np.pi:
+            if abs(anomval - true_anom[i-1]) > np.pi:
                 anomval += 2*np.pi
+                orbCount += 1
             true_anom[i] = anomval
             ctx.i = i
             ctx.all_states = all_states[:i+1]
@@ -811,12 +806,12 @@ def update_index(filename, metadata, folder=None):
 
         index[filename] = metadata
 
-        tmp_path = directory / "index.json.tmp"
+        tmp_path = directory / f"index.json.{filename}.tmp"
 
         with tmp_path.open("w", encoding="utf-8") as f:
             json.dump(index, f, indent=2)
 
-        os.replace(tmp_path, index_path)
+        safe_replace(tmp_path, index_path)
 
 def rebuild_index(folder=None, overwrite=False):
     """
@@ -1233,7 +1228,7 @@ def delete_emri_data(filename, folder=None, auto=False):
             if path.name in index:
                 del index[path.name]
 
-                tmp_path = directory / "index.json.tmp"
+                tmp_path = directory / f"index.json.{filename}.tmp"
                 with tmp_path.open("w", encoding="utf-8") as f:
                     json.dump(index, f, indent=2)
 

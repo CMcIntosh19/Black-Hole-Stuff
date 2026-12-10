@@ -118,6 +118,7 @@ def run_single_inspiral(inspiral_cfg, write_poll=20.0, min_spacing=30.0, folder=
         if not ins:
             ins = eval(inspiral_str)
         else:
+            #FIX THIS
             ins = ml.EMRIGenerator(
                 ins["inputs"][0],
                 ins["inputs"][1],
@@ -179,7 +180,7 @@ def format_constructor(constructor, kwargs):
 def make_inspiral_str(cfg):
     # Go through this list of accepted inputs
     defaults = {"a": 0.0,
-                "body": {"mass": 0.0},
+                "body": {"mass": 1e-6},
                 "endflag": "min_radius < 0.5", 
                 "err_target": 1e-12, 
                 "label": "default", 
@@ -263,6 +264,7 @@ def main():
         config = yaml.safe_load(f)
 
     inspiral_cfgs = config["inspirals"]
+    random.seed(10)
     random.shuffle(inspiral_cfgs)       # Shake up the entries a little bit so that Multiple Run files are more even maybe?
 
     # stagger write poll intervals to avoid simultaneous writes
@@ -303,7 +305,7 @@ def main():
         print("===================================\n", flush=True)
 
     def check_keyboard():
-        while msvcrt.kbhit():
+        if msvcrt.kbhit():
             key = msvcrt.getwch()
             if key.lower() == "s":
                 print_status()

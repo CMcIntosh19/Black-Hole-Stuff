@@ -14,26 +14,13 @@ import csv
 from pathlib import Path
 import pandas as pd
 
-eval_budget = 300
-# l is the length of points I already have
-batch_size = lambda l: int(np.clip(0.1 * l, 20, np.sqrt(eval_budget)))
+bounds = np.array([[0.0, 1.0],                      # Spins
+                   [1.001, 20.0],                   # Radial Ratios (p / p(at separatrix w/ a,e,inc held constant))
+                   [1e-3, 0.999],                   # Eccentricity
+                   np.deg2rad([-90, 90]),           # Inclination
+                   np.deg2rad([0, 360]),            # Radial Phase
+                   np.deg2rad([0, 360])])           # Polar Phase
 
-# Make initial grid
-n = 4
-
-spins = [0.0] # np.linspace(0, 0.99, n)
-radial_ratios = [3] #np.round(np.geomspace(1.01, 20, n), 2)
-eccentricities = [0.3] #np.round(np.linspace(0.01, 0.99, n), 2)
-inclinations = np.linspace(-np.pi/2, np.pi/2, n, endpoint=False)
-radial_phase = np.linspace(0, 2*np.pi, n)
-polar_phase = np.linspace(0, 2*np.pi, n)
-
-bounds = np.array([[np.min(param), np.max(param)] for param in [spins,
-                                                                radial_ratios,
-                                                                eccentricities,
-                                                                inclinations, 
-                                                                radial_phase,
-                                                                polar_phase]])
 mu = 1e-6
 n_radial = 10
 tol = 1e-14
@@ -46,11 +33,11 @@ YAML_WORKER = Path(__file__).resolve().parent / "yamls/param_study_tmp.yaml"
 
 # Folder where full data will be saved before deletion
 DATA_FOLDER = Path("D:\\EMRIData\\saved_sims")
-DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
+#DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
 
 # Final csv file
 CSV_FILE = Path("D:\\EMRIData\\param_study_output.csv")
-CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
+#CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
 
 COUNTER = 0
 
@@ -59,6 +46,7 @@ def write_to_yamls(points, yamls):
     valids = 0
     lines = []
     # Write a YAML entry for each 
+    print(f"I'm adding {len(points)} points!")
     for ix in range(len(points)):
         COUNTER += 1
         a, R_p, e, inc, X_r, X_t = points[ix]
@@ -68,6 +56,7 @@ def write_to_yamls(points, yamls):
         p_sep = np.polyval(poly, e)
         p = R_p * p_sep
         if p / (1 - e) > 500:
+            print(f"This point sucks! {points[ix]}")
             continue
         label  = f'param_study counter {COUNTER} X_r-{X_r/np.pi:.3f}pi X_t-{X_t/np.pi:.3f}pi inc-{inc/np.pi:.3f}pi R_p {R_p}'
         entry  = f'  - label: "{label}"\n'
@@ -76,6 +65,7 @@ def write_to_yamls(points, yamls):
         entry += f'    mu: {mu}\n'
         entry += f'    params: [{p}, {e}, {inc}]\n'
         entry += f'    phase: [{X_r}, {X_t}, 0.0]\n'
+        entry += f'    pure: True\n'
         entry += f'    err_target: 1e-14\n'
         lines.append(entry)
         valids += 1
@@ -110,7 +100,7 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
         if generation == 0:
             writer.writerow(["generation", "mu", "a", "R_p", "p", "e", "inc", "X_r", "X_t", "dt", "E", "dE", "Lz", "dLz", "C", "dC"])
         for filename in filenames:
-            data = ml.load_emri_data(filename, data_folder)
+            data = ml.load_emri_data(filename, data_folder, reconstruct=False)
             if data["stop"]:
                 # Don't include screwed up points
                 ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
@@ -118,17 +108,69 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
 
             radial_ratio = data["name"].split()[-1]
             p, e, inc = data["inputs"][8]
+            E, Lz, C = data["energy"][0], data["phi_momentum"][0], data["carter"][0]
+            a = data["spin"]
             X_r, X_t, _ = data["inputs"][10]
-            dt = data["tracktime"][-1] - data["tracktime"][0]
+            dE, dLz, dC, dt = mm.peters_integrate(data["raw"], 
+                                                  data["spin"], 
+                                                  mu, 0, 
+                                                  len(data["raw"]), 
+                                                  data["raw"][-1], 
+                                                  [E, Lz, C], 
+                                                  data["name"], 
+                                                  test=True)
 
-            row = [generation, mu, data["spin"], radial_ratio, p, e, inc, X_r, X_t, dt]
-            for thing in ["energy", "phi_momentum", "carter"]:
-                row.append(data[thing][0])
-                row.append((data[thing][-1] - data[thing][0]))
+            row = [generation, mu, a, radial_ratio, p, e, inc, X_r, X_t, dt, E, dE, Lz, dLz, C, dC]
 
             writer.writerow(row)
             del data
             ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
+
+def periodic_delta(points, reference):
+    delta = points - reference
+    delta[..., [4, 5]] = ((delta[..., [4,5]] + 0.5) % 1.0) - 0.5
+    return delta
+
+def predict_local(points, values, candidates, tree, mask, k=35):
+
+    k = min(k, len(points))
+    dim = sum(mask)
+
+    # Find neighbors for all candidates at once
+    distances, indices = tree.query(candidates, k=k)
+
+    predictions = np.empty((3, len(candidates), values.shape[1]))
+
+    for i, (candidate, d, idx) in enumerate(zip(candidates, distances, indices)):
+        # Handle exact matches
+        if d[0] < 1e-12:
+            predictions[:, i] = values[idx[0]]
+            continue
+
+        # Shared local coordinates and values
+        X = periodic_delta(points[idx], candidate)[:, mask]
+        Y = values[idx]
+
+        # 1. Inverse distance weighting
+        w = 1 / d**2
+        predictions[0, i] = (w @ Y) / w.sum()
+
+        # 2. Local linear regression
+        A = np.column_stack([np.ones(k), X])
+        coefficients = np.linalg.lstsq(A, Y, rcond=None)[0]
+        predictions[1, i] = coefficients[0]
+
+        # 3. Radial basis function interpolation
+        try:
+            rbf = spinter.RBFInterpolator(X, Y, kernel="thin_plate_spline", smoothing=1e-8)
+            predictions[2, i] = rbf(np.zeros((1, dim)))[0]
+        except np.linalg.LinAlgError:
+            predictions[2, i] = np.nan
+
+        # 4. Nearest neighbor interpolation (leave this out for now)
+        #predictions[3, i] = Y[0]
+
+    return predictions
 
 def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, explore=0.25):
     big_data = pd.read_csv(csv_data)
@@ -140,55 +182,68 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
                               big_data["inc"],
                               big_data["X_r"],
                               big_data["X_t"]])
+    reference = np.mean(points, axis=0)
+    print("mean", np.mean(points, axis=0))
     lower = bounds[:, 0]
     width = bounds[:, 1] - lower
-    mask = width != 0.0
 
-    # Identify dimensions with nonzero width
-    mask = (width > 0.0)
-    points = ((points[:, mask] - lower[mask]) / width[mask])
+    # Identify dimensions with notable variation (the ones I'm actually varying over)
+    print("std", np.std(points, axis=0))
+    mask = np.std(points, axis=0) > 1e-12
+    # Normalize the ones that are varying
+    points[:, mask] = (points[:, mask] - lower[mask]) / width[mask]
+    # Set the static ones to 0 and save the mean values
+    points[:, ~mask] = 0.0
+    points[:, [4, 5]] %= 1.0
+    
 
     if min_spacing is None:
-        N, dim = points.shape
+        N, _ = points.shape
+        dim = sum(mask)
         min_spacing = max(1e-4, 0.05 * N**(-1 / dim))
 
     # Get values - this part will probably be edited as I allow
-    #   the parameter space to get larger
+    #   the parameter space to get larger/decide how best to weight this
     full_L = np.sqrt(big_data["Lz"]**2 + big_data["C"])
     values = np.column_stack([big_data["dE"]/(big_data["dt"] * big_data["E"]), 
                               big_data["dLz"]/(big_data["dt"] * full_L), 
                               (big_data["Lz"]*big_data["dLz"] + 0.5*big_data["dC"])/(big_data["dt"] * full_L**2)])
-
     atol = np.array([4e-15, 5e-14, 7e-14])
     rtol = np.array([0.05, 0.05, 0.05])
-    #values = values / (mu * np.array(big_data["dt"])[:, None])
 
-    # Use different types of interpolation to predict values in the parameter space
-    tri = Delaunay(points)
-    linear = spinter.LinearNDInterpolator(tri, values)
-    nearest_neighbor = spinter.NearestNDInterpolator(points, values)
-    rbf = spinter.RBFInterpolator(points, values, 
-                                  neighbors=35, kernel="thin_plate_spline",
-                                  smoothing = 1e-8)
+    boxsize = np.zeros(6)
+    boxsize[[4, 5]] = 1.0
+    tree = cKDTree(points, boxsize=boxsize)
+    # Identify neighboring points
+    k_edges = min(16, len(points))
+    _, neighbors = tree.query(points, k=k_edges)
 
-    # Get the edges that connect each existing point
-    edges = set()
-    for simplex in tri.simplices:
-        for i, j in combinations(simplex, 2):
-            edges.add(tuple(sorted((i, j))))
-    edges =  np.array(sorted(edges))
+    # Construct unique, undirected edges
+    edges = np.column_stack([np.repeat(np.arange(len(points)), k_edges), neighbors.ravel()])
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
 
-    # Use the midpoints of those edges to get new candidates and make predictions
+    # Calculate periodic midpoints
     i, j = edges.T
-    candidates = (points[i] + points[j]) / 2
-    # Add in a bunch of random points within our allowed range just in case our initial set
-    #   Doesn't properly cover the space for some reason
-    randos = np.random.random((max(1000, 10 * num), points.shape[1]))
+    candidates = points[i] + 0.5 * periodic_delta(points[j], points[i])
+    randos = np.random.random((max(1000, 10 * num), 6))
+    randos[:, ~mask] = 0.0
     candidates = np.vstack((candidates, randos))
+    candidates[:, [4, 5]] %= 1.0
 
-    predictions = np.array([linear(candidates),
-                            nearest_neighbor(candidates),
-                            rbf(candidates)])
+    # Get rid of duplicate candidates
+    candidates = np.unique(candidates, axis=0)
+
+    # Get rid of candidates that are too close to existing points
+    distances, _ = tree.query(candidates)
+    valid = distances > min_spacing
+    candidates = candidates[valid]
+    distances = distances[valid]
+    print(f"Initial viable candidates: {len(candidates)}")
+
+    # Now do the interpolations for each candidate
+    predictions = predict_local(points, values, candidates, tree, mask, k=35)
+
     # Candidates where predictions disagree the most are the most interesting
     std_disagreement = np.std(predictions, axis=0)
     # deal with differing scales on the different values - these are MADE UP NUMBERS
@@ -196,21 +251,6 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
     scale = atol + rtol * max_preds
     normed = std_disagreement / scale
     scores = np.max(normed, axis=1)
-
-    # But get rid of invalid and duplicate points
-    scores[~np.isfinite(scores)] = -np.inf
-    candidates, unique = np.unique(candidates,
-                                   axis=0,
-                                   return_index=True)
-    scores = scores[unique]
-
-    # And make sure they're not all too close together
-    tree = cKDTree(points)
-    distances, _ = tree.query(candidates)
-    valid = distances > min_spacing
-    candidates = candidates[valid]
-    scores = scores[valid]
-    distances = distances[valid]
 
     # Determine how many points are for refining the grid,
     #   and how many points are for exploring other spots
@@ -220,10 +260,6 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
 
     # Refinement: Select candidates with largest estimated errors
     ranked = np.argsort(scores)[::-1]
-    #ranked = ranked[np.isfinite(scores[ranked])]
-    #selected = list(ranked[:n_refine])
-    ## Transfer unused refinement slots to exploration
-    #n_explore = num - len(selected)
     selected = []
     separation = distances.copy()
     for idx in ranked:
@@ -234,60 +270,77 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
         if separation[idx] <= min_spacing:
             continue
         selected.append(idx)
+        
         separation = np.minimum(separation,
-                                np.linalg.norm(candidates - candidates[idx],axis=1))
+                                np.linalg.norm(periodic_delta(candidates, candidates[idx]), axis=1))
+    print(f"Candidates selected for Refinement: {len(selected)}")
+    # Transfer unused refinement slots to exploration
     n_explore = num - len(selected)
 
     # Exploration: select points farthest from existing samples 
     available = np.ones(len(candidates), dtype=bool)
     # Don't use the candidates we already picked
     available[selected] = False  
-    # Find the smallest distance to another point     
-    ###separation = distances.copy()
-    # Set points we already have to 0
-    for idx in selected:
-        separation = np.minimum(separation, 
-                                np.linalg.norm(candidates - candidates[idx], 
-                                               axis=1))
-    # Iterate through the most distant points and set those to 0 as we go
+    # Iterate through the most isolated/distant available points and set those to 0 as we go
+    count = 0
     for _ in range(n_explore):
         priority = np.where(available, separation, -np.inf)
         idx = np.argmax(priority)
         if priority[idx] <= min_spacing:
             break
         selected.append(idx)
+        count += 1
         available[idx] = False
         separation = np.minimum(separation,
-                                np.linalg.norm(candidates - candidates[idx], axis=1))
+                                np.linalg.norm(periodic_delta(candidates, candidates[idx]), axis=1))
+    print(f"Candidates selected for Exploration: {count}")
 
     candidates = candidates[selected]
-
-    true_candidates = np.tile(lower, (len(candidates), 1))
+    print(f"Candidates selected: {len(candidates)}")
     # Convert candidates back to proper units
-    true_candidates[:, mask] = (candidates * width[mask] + lower[mask])
-    return true_candidates
-
+    candidates = (candidates * width + lower)
+    candidates[:, ~mask] = reference[~mask]
+    return candidates
 
 # Make sure our files are CLEAN before we start messing with them
 for file_path in [YAML_MASTER, YAML_WORKER, CSV_FILE]:
     if os.path.isfile(file_path):
         file_path.unlink()
 
-candidates = list(product(spins, radial_ratios, eccentricities, inclinations, (radial_phase[:-1] + 0.1)%(2*np.pi), (polar_phase[:-1] + 0.1)%(2*np.pi)))
-counter = 0
+init_spins = [0.5]
+init_RRs = [1.1, 19]
+init_es = [0.1, 0.9]
+init_incs = [np.pi/4]
+init_Xrs = [0.0, np.pi]
+init_Xts = [0.0, np.pi]
+
+candidates = list(product(init_spins, init_RRs, init_es, init_incs, init_Xrs, init_Xts))
+n = len(candidates)
+eval_budget = 30000
+def batch_size(N, initial=n, iterations=15, min_batch=20, max_batch=300):
+    if N >= eval_budget:
+        return 0
+    
+    alpha = (eval_budget / initial)**(1 / iterations) - 1
+    size = int(np.ceil(alpha * N))
+    size = np.clip(size, min_batch, max_batch)
+
+    return int(min(size, eval_budget - N))
+
 generation = 0
 
-while counter < eval_budget:
+while COUNTER < eval_budget:
     num_added = write_to_yamls(candidates, [YAML_MASTER, YAML_WORKER])
     if num_added == 0.0:
         break
-    counter += num_added
     evaluate_points(YAML_WORKER, DATA_FOLDER)
     print(("*"*50 + "\n")*3, flush = True)
-    print(f"{counter} out of {eval_budget} completed.")
     YAML_WORKER.unlink()
     write_to_csv(generation, DATA_FOLDER, CSV_FILE)
-    candidates = get_candidates(bounds, CSV_FILE, num=min(batch_size(counter), eval_budget - counter))
+    print(f"{COUNTER} out of {eval_budget} completed.")
+    if COUNTER >= eval_budget:
+        break
+    candidates = get_candidates(bounds, CSV_FILE, num=min(int(np.clip(COUNTER*0.2, 20, 300)), eval_budget - COUNTER))
     generation += 1
 
 

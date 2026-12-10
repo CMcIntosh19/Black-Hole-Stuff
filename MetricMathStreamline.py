@@ -1134,7 +1134,7 @@ def recalc_state3(constants, state, a, g=None, tol=1e-12):
     # ===== First integrals =====
     tlam = -a*(a*energy*(sin_th2) - lmom) + ((rad**2 + a**2)/tri)*np.polyval(p_r, rad)
     rlam = np.sqrt(R)
-    thelam = np.sqrt(Theta)
+    thelam = -np.sqrt(Theta)/sin_th
     philam = -(a*energy - (lmom/(sin_th2))) + (a/tri)*np.polyval(p_r, rad)
 
     # Convert to proper time
@@ -1890,7 +1890,7 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
         int_sphere, int_time = interpolate3(sphere, time)
         if len(int_time) < 11:
             # Interpolation stuff is too small! just pass zeros for now
-            return np.zeros(3)
+            return np.zeros(4)
         div = np.mean(np.diff(int_time))
         quad = trace_ortholize_njit(int_sphere, a)
         delta = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
@@ -1936,6 +1936,7 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
         dt3 = dt3[5:ref_ix]
         int_time = int_time[5:ref_ix]   
         int_sphere = int_sphere[5:ref_ix]    
+        true_dt = int_time[-1] - int_time[0]
 
         dedt = (-1/5)*(np.einsum('ijk,ijk ->i', dt3, dt3) - (1/3)*np.einsum('ijj,ikk ->i', dt3, dt3))
         dldt = compute_dldt(dt2, dt3)
@@ -2114,9 +2115,9 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
             D = int_sphere[:, 0]*(int_sphere[:, 0] - 2) + a*a
             dC = np.sum(((2*P*(int_sphere[:, 0]**2 + a*a)/D - 2*a*(a*E0 - L0))*dedt + (-2*P*a/D + 2*(a*E0 - L0))*dldt[:, 2])*div*mu)
 
-        return np.array([dE, dLz, dC])
+        return np.array([dE, dLz, dC, true_dt])
     else:
-        return np.zeros(3)
+        return np.zeros(4)
 
 @njit
 def compute_dldt(dt2, dt3):
