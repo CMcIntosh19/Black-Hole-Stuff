@@ -37,34 +37,22 @@ def last_index_write_time(folder=None):
 
     return 0.0
 
-def run_single_inspiral(inspiral_cfg, write_poll=20.0, min_spacing=30.0, folder=None, lock=None):
+def run_single_inspiral(inspiral_cfg, logname, write_poll=20.0, folder=None, lock=None):
     """
     inspiral_str : string defining initial EMRI
     write_poll   : seconds to wait when checking if it's safe to write
-    min_spacing  : minimum seconds to wait between global writes
     """
 
     drain_requested = False
     stop_requested = False
     title = inspiral_cfg.get("label", "default")
 
-    if folder is None:
-        path = Path(__file__).resolve().parent / "saved_sims" / "multiproc_logs"
-    else:
-        # Accepts absolute and relative paths
-        path = Path(folder).expanduser() / "multiproc_logs"
-    path = path.resolve()
-    path.mkdir(parents=True, exist_ok=True)
-    filename = f"inspiral_{title.replace(' ', '_')}.log"
-    heartbeat_path = path / filename
-
     pid = os.getpid()
-
     def heartbeat(msg):
         """Append a message to the worker log immediately."""
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with heartbeat_path.open("a", encoding="utf-8") as f:
-            f.write(f"[{timestamp}] - [worker_{pid}] {msg}\n")
+        sup_msg = f"[{timestamp}] - [worker_{pid}] - [{inspiral_cfg['label']}] {msg}"
+        write_log(logname, sup_msg, pid, lock)
         print(f"[{timestamp}] - [worker_{pid}] {msg}", flush=True)
 
     # To bring everything to a stop and prevent horrible loops!
@@ -233,6 +221,17 @@ def lower_priority(proc):
     except (psutil.Error, OSError) as e:
         print(f"Priority set failed: {e}", flush=True)
 
+def write_log(log_file, msg, pid, lock=None):
+    """Append a message to the multiprocess log immediately."""
+    def write():
+        with open(log_file, "a", encoding="utf-8") as f:
+            f.write(msg.rstrip("\n") + "\n")
+    if lock is None:
+        write()
+    else:
+        with lock:
+            write()
+
 def main():
 
     main_drain_requested = False
@@ -255,13 +254,25 @@ def main():
 
     parser = argparse.ArgumentParser(description="Run EMRI inspirals from YAML config.")
     parser.add_argument("config", help="Path to YAML config file")
-    parser.add_argument("save_dir", help="Path to save directory", default=None)
-    parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("save_dir", help="Path to save directory")
+    parser.add_argument("--timeout", help="Maximum number of minutes a worker is allowed to run before forced stop", type=float, default=45.0)
+    parser.add_argument("--log-name", help="Name of output log file", type=str, default=None)  
 
     args = parser.parse_args()
+    if not np.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
+
+    log_name = args.log_name or time.strftime("%d_%b_%Y_%H_%M_%S", time.gmtime())
+
+    path = Path(args.save_dir).expanduser().resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    log_name = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    log_file = path / f"multiproc_logs//multiproc_{log_name}.log"
 
     with open(args.config, "r") as f:
         config = yaml.safe_load(f)
+
+    batch_start = time.monotonic()
 
     inspiral_cfgs = config["inspirals"]
     random.seed(10)
@@ -271,11 +282,21 @@ def main():
     polls = np.random.uniform(0.5, 6, len(inspiral_cfgs))
     polls = np.cumsum(polls)
 
-    max_workers = min(len(inspiral_cfgs), min(10, int(2 * os.cpu_count()//3))) 
+    max_workers = min(len(inspiral_cfgs), 10, max(1, 2 * (os.cpu_count() or 1) // 3))
     print(f"Preparing {max_workers} workers.", flush=True)
 
-    processes = []
+    with log_file.open("w", encoding="utf-8") as f:
+        f.write("========== Multiprocessing Run ==========\n")
+        f.write(f"Started: {datetime.now()}\n")
+        f.write(f"Config: {args.config}\n")
+        f.write(f"Total simulations: {len(inspiral_cfgs)}\n")
+        f.write(f"Maximum workers: {max_workers}\n")
+        f.write(f"Timeout: {args.timeout} minutes\n")
+        f.write("=========================================\n\n")
+
+    started_count = 0
     active = []
+    failed = []
     worker_info = {}
 
     def print_status():
@@ -284,8 +305,9 @@ def main():
 
         print("\n========== Worker Status ==========", flush=True)
         print(f"Active workers: {len(alive)} / {max_workers}")
-        print(f"Finished runs:  {len(processes) - len(alive)} / {len(inspiral_cfgs)}")
-        print(f"Started runs:   {len(processes)} / {len(inspiral_cfgs)}")
+        print(f"Finished runs:  {started_count - len(alive)} / {len(inspiral_cfgs)}")
+        print(f"Started runs:   {started_count} / {len(inspiral_cfgs)}")
+        print(f"Failed runs:    {len(failed)}")
 
         if shutdown_requested:
             print("Mode: Shutting down")
@@ -310,57 +332,114 @@ def main():
             if key.lower() == "s":
                 print_status()
 
+    def check_workers():
+        now = time.monotonic()
+        for proc in active[:]:
+            info = worker_info[proc.pid]
+            label = info["config"]["label"]
+            runtime = now - info["start_time"]
+
+            # Worker has exited
+            if not proc.is_alive():
+                proc.join()
+                if proc.exitcode != 0:
+                    failed.append([label, f"Exit code {proc.exitcode}"])
+                active.remove(proc)
+                del worker_info[proc.pid]
+                proc.close()
+
+            # Worker has exceeded maximum runtime
+            elif runtime > 60 * args.timeout:
+                # Only terminate if the shared lock is available
+                if lock.acquire(block=False):
+                    try:
+                        if proc.is_alive():
+                            timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+                            write_log(log_file, f"[{timestamp}] - [worker_{proc.pid}] - [{label}] "
+                                      f"Exceeded maximum runtime ({args.timeout} minutes).", lock=None)
+                            print(f"[{timestamp}] - [worker_{proc.pid}] "
+                                  f"Exceeded maximum runtime "
+                                  f"({args.timeout} minutes), "
+                                  f"forcing shutdown.",
+                                  flush=True)
+
+                            proc.terminate()
+                            proc.join()
+                            failed.append([label, "Timeout"])
+                            active.remove(proc)
+                            del worker_info[proc.pid]
+                            proc.close()
+                    finally:
+                        lock.release()
+
     for cfg, p in zip(inspiral_cfgs, polls):
         while len(active) >= max_workers and (not shutdown_requested and not main_drain_requested):
             check_keyboard()
-            for proc in active[:]:
-                if not proc.is_alive():
-                    proc.join()
-                    active.remove(proc)
-            time.sleep(0.5)
+            check_workers()
+            if len(active) >= max_workers:
+                time.sleep(0.5)
 
         if shutdown_requested or main_drain_requested:
             break
 
-        proc = Process(target=run_single_inspiral, args=(cfg, p, args.timeout, args.save_dir, lock))
+        proc = Process(target=run_single_inspiral, args=(cfg, log_file, p, args.save_dir, lock))
         proc.start()
+        started_count += 1
         worker_info[proc.pid] = {"start_time": time.monotonic(),
                                  "created": datetime.now(),
                                  "config": cfg}
         lower_priority(proc)
-        processes.append(proc)
         active.append(proc)
         check_keyboard()
-
-    #for proc in active[:]:
-    #    while proc.is_alive():
-    #        if shutdown_requested:
-    #            break
-    #        time.sleep(0.2)
-    #    proc.join()
+        check_workers()
 
     while active and not shutdown_requested:
         check_keyboard()
-
-        for proc in active[:]:
-            if not proc.is_alive():
-                proc.join()
-                active.remove(proc)
+        check_workers()
 
         if active:
             time.sleep(0.2)    
 
     if shutdown_requested:
         print("Shutting down workers...", flush=True)
-
         for proc in active[:]:
             if proc.is_alive():
+                failed.append([worker_info[proc.pid]["config"]["label"], "Shutdown"])
                 proc.terminate()
+            elif proc.exitcode != 0:
+                failed.append([
+                    worker_info[proc.pid]["config"]["label"], f"Exit code {proc.exitcode}"])
 
         for proc in active:
             proc.join()
+            del worker_info[proc.pid]
+            proc.close()
 
-        print("All workers terminated.")
+        active.clear()
+
+        print("All workers terminated.", flush=True)
+
+    print("Multiprocessing run completed.")
+
+    elapsed = timedelta(seconds=int(time.monotonic() - batch_start))
+
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write("\n========== Multiprocessing Summary ==========\n")
+        f.write(f"Ended: {datetime.now()}\n")
+        f.write(f"Total runtime: {elapsed}\n")
+        f.write(f"Requested:  {len(inspiral_cfgs)}\n")
+        f.write(f"Launched:   {started_count}\n")
+        f.write(f"Successful: {started_count - len(failed)}\n")
+        f.write(f"Failed:     {len(failed)}\n")
+        f.write(f"Unstarted:  {len(inspiral_cfgs) - started_count}\n")
+        f.write("=============================================\n")
+
+        if failed:
+            f.write("\n========== Incomplete Run Report ==========\n")
+            f.write(f"{'Worker Label':<30}{'Reason':<20}\n")
+            for label, reason in failed:
+                f.write(f"{label:<30}{reason:<20}\n")
+            f.write("===========================================\n")
 
 if __name__ == "__main__":
     main()

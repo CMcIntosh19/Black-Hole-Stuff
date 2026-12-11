@@ -424,12 +424,21 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
     elif np.shape(params) == (3,):
         params = np.real(params)
         #print("Calculating initial velocity from orbital parameters r0, e, i (WIP)")
-        cons = schmidtparam3(*params, a)
+        cons = schmidtparam4(*params, a)
         if cons == False:
-            print("Non-viable parameters, plung")
-            return set_u_kerr(a, params=[find_rms(a), 0.2, np.pi/2])
+            print("Non-viable parameters, begone")
+            return set_u_kerr(a, pos=[0.0, 20, np.pi/2, 0.0], velorient=[0.1, 0, np.pi/2])
+        else:
+            turns, flats, zs = root_getter(*cons, a)
+            ri, ro = turns[-2:]
+            min_thet = np.sign(cons[1])*np.arccos(min(1.0, np.mean(np.abs(zs[1:3]))))
+
         if np.shape(pos) != (4,):
             p, e, inc = params
+            if (not np.isclose( 0.5*(ri + ro), p/(1 - e**2),)) or (not np.isclose(min_thet, inc, atol=0.0003)):
+                print("Non-viable parameters, begoofe")
+                return set_u_kerr(a, pos=[0.0, 20, np.pi/2, 0.0], velorient=[0.1, 0, np.pi/2])
+
             if np.shape(phase) == (3,):
                 X_r, X_t, X_p = phase
                 r = p / (1 + e * np.cos(X_r))
@@ -445,10 +454,13 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
                 pos = np.array([0.0, p, np.pi/2, 0.0])
         new = recalc_state3(cons, pos, a)
         tick = 0
-        while type(new) == bool:
+        while type(new) == bool and tick < 50:
             tick += 1
             cons[0] *= 1 + 1e-15
             new = recalc_state3(cons, pos, a)
+        if tick >= 50:
+            print("Non-viable parameters, begoofe")
+            return set_u_kerr(a, pos=[0.0, 20, np.pi/2, 0.0], velorient=[0.1, 0, np.pi/2])
 
     elif np.shape(pos) == (4,):
         pos = np.real(pos)
@@ -1108,9 +1120,10 @@ def recalc_state3(constants, state, a, g=None, tol=1e-12):
         #print(f"rad {rad}")
         #print(f"cons {[energy, lmom, cart]}")
         #print(f"Locking to psuedo-spherical orbit.")
-        #rs = np.linspace(0.999999*rad, 1.000001*rad)
+        #rs = np.linspace(*np.roots(r_r)[-2:])
         #plt.plot(rs, np.polyval(r_r, rs))
-        #plt.axhline(0.0)
+        #plt.scatter(rad, np.polyval(r_r, rad))
+        #plt.axhline(0.0, c="k")
         #plt.show()
         return False
     R = max(R, 0.0)
@@ -2836,6 +2849,7 @@ def is_in_ELC_region(E_test, L_test, C_test, a, tol=1e-4, rmax=1000):
     return val 
 
 def get_sep_inc(a, inc, mult=1):
+    # Based on Ng_Teo_2025
     flip = False
     if a < 0:
         flip = True
@@ -2844,6 +2858,7 @@ def get_sep_inc(a, inc, mult=1):
     mult = max(1, int(mult))
     x = np.sin(inc)
     a2, x2 = a**2, x**2
+    #this is the periapse radius
     r = np.geomspace(2*(1 + np.cos((2/3)*np.arccos(-a))), 10, 50*mult)
     sqrt_r = np.sqrt(r)
     D = r*r - 2*r + a2

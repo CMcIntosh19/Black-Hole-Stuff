@@ -13,6 +13,8 @@ import MainLoopStreamline as ml
 import csv
 from pathlib import Path
 import pandas as pd
+import time
+from datetime import datetime, timedelta
 
 bounds = np.array([[0.0, 1.0],                      # Spins
                    [1.001, 20.0],                   # Radial Ratios (p / p(at separatrix w/ a,e,inc held constant))
@@ -24,6 +26,19 @@ bounds = np.array([[0.0, 1.0],                      # Spins
 mu = 1e-6
 n_radial = 10
 tol = 1e-14
+eval_budget = 300
+timeout = 5   # In minutes
+
+init_spins = [0.5]
+init_RRs = [3] #[1.1, 19]
+init_es = [0.3] #[0.1, 0.9]
+init_incs = [np.pi/4]
+init_Xrs = [np.pi/4, 3*np.pi/4, 5*np.pi/4, 7*np.pi/4]
+init_Xts = [np.pi/4, 3*np.pi/4, 5*np.pi/4, 7*np.pi/4]
+
+# Pick one!
+root = Path("D:\\EMRIData").resolve()
+root = Path(__file__).resolve().parent / "Testing"
 
 # Make two different YAMLs
 # - Master YAML that holds ALL evaluated points for the future
@@ -32,32 +47,34 @@ YAML_MASTER = Path(__file__).resolve().parent / "yamls/param_study.yaml"
 YAML_WORKER = Path(__file__).resolve().parent / "yamls/param_study_tmp.yaml"
 
 # Folder where full data will be saved before deletion
-DATA_FOLDER = Path("D:\\EMRIData\\saved_sims")
-#DATA_FOLDER = Path(__file__).resolve().parent / "Testing/saved_sims"
-
+DATA_FOLDER = root / "saved_sims"
 # Final csv file
-CSV_FILE = Path("D:\\EMRIData\\param_study_output.csv")
-#CSV_FILE = Path(__file__).resolve().parent / "Testing/param_study_output.csv"
+CSV_FILE = root / "param_study_output.csv"
+# Parameter run log file
+LOG_FILE = root / "param_study_log.log"
 
-COUNTER = 0
+def write_log(log_file, msg):
+    """Append a message to the multiprocess log immediately."""
+    def write():
+        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(log_file, "a", encoding="utf-8") as f:
+            f.write(f"[{timestamp} - PARAM] - {msg.rstrip("\n")}\n")
+        print(f"[{timestamp}] - {msg.rstrip("\n")}", flush=True)
+    write()
 
 def write_to_yamls(points, yamls):
     global COUNTER
     valids = 0
     lines = []
     # Write a YAML entry for each 
-    print(f"I'm adding {len(points)} points!")
     for ix in range(len(points)):
         COUNTER += 1
         a, R_p, e, inc, X_r, X_t = points[ix]
-        sep = mm.get_sep_inc(a, inc, 100)
-        mask = abs(sep["e"] - e) < 0.005
+        sep = mm.get_sep_inc(a, inc, max(100, int(1/(0.5 * (e + 1e-8)))))
+        mask = abs(sep["e"][:len(sep["e"])//2] - e) < np.clip(e, 1e-8, 0.005)
         poly = np.polyfit(sep["e"][mask], sep["p"][mask], 3)
         p_sep = np.polyval(poly, e)
         p = R_p * p_sep
-        if p / (1 - e) > 500:
-            print(f"This point sucks! {points[ix]}")
-            continue
         label  = f'param_study counter {COUNTER} X_r-{X_r/np.pi:.3f}pi X_t-{X_t/np.pi:.3f}pi inc-{inc/np.pi:.3f}pi R_p {R_p}'
         entry  = f'  - label: "{label}"\n'
         entry += f'    endflag: "rad_orbit > {n_radial}"\n'
@@ -78,30 +95,36 @@ def write_to_yamls(points, yamls):
 
         with open(yaml_path, "a") as f:
             f.write("\n".join(lines))
-    print(f"Adding {valids} points.")
     return valids
 
-def evaluate_points(yaml=YAML_WORKER, data_folder=DATA_FOLDER):
+def evaluate_points(multi_log, yaml_file=YAML_WORKER, data_folder=DATA_FOLDER, timeout=5):
     try:
-        subprocess.run([sys.executable, "emri_worker.py", yaml, data_folder], check=True)
+        subprocess.run([sys.executable, 
+                        "emri_worker.py", 
+                        yaml_file, data_folder, 
+                        "--timeout", str(timeout),
+                        "--log-name", multi_log], check=True)
     except KeyboardInterrupt:
-        print("\nParameter study interrupted by user.")
+        print("")
+        write_log(LOG_FILE, "Parameter study interrupted by user.")
         sys.exit(130)
     except Exception as exc:
-        print(f"\nParameter study terminated: {exc}")
+        print("")
+        write_log(LOG_FILE, f"Parameter study terminated: {exc}")
         sys.exit(1)
 
 def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
     index = ml.load_index(data_folder)
     filenames = [name for name, dat in index.items() if "param_study" in dat["Label"]]
-
+    skipped = []
     with open(csv_data, "a", newline="") as f:
         writer = csv.writer(f)
         if generation == 0:
             writer.writerow(["generation", "mu", "a", "R_p", "p", "e", "inc", "X_r", "X_t", "dt", "E", "dE", "Lz", "dLz", "C", "dC"])
         for filename in filenames:
             data = ml.load_emri_data(filename, data_folder, reconstruct=False)
-            if data["stop"]:
+            if (data["stop"] or data["plunge"]) or data["unbind"]:
+                skipped.append(data["name"])
                 # Don't include screwed up points
                 ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
                 continue
@@ -125,6 +148,7 @@ def write_to_csv(generation, data_folder=DATA_FOLDER, csv_data=CSV_FILE):
             writer.writerow(row)
             del data
             ml.delete_emri_data(filename, DATA_FOLDER, auto=True)
+    return skipped
 
 def periodic_delta(points, reference):
     delta = points - reference
@@ -183,12 +207,10 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
                               big_data["X_r"],
                               big_data["X_t"]])
     reference = np.mean(points, axis=0)
-    print("mean", np.mean(points, axis=0))
     lower = bounds[:, 0]
     width = bounds[:, 1] - lower
 
     # Identify dimensions with notable variation (the ones I'm actually varying over)
-    print("std", np.std(points, axis=0))
     mask = np.std(points, axis=0) > 1e-12
     # Normalize the ones that are varying
     points[:, mask] = (points[:, mask] - lower[mask]) / width[mask]
@@ -196,7 +218,6 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
     points[:, ~mask] = 0.0
     points[:, [4, 5]] %= 1.0
     
-
     if min_spacing is None:
         N, _ = points.shape
         dim = sum(mask)
@@ -239,8 +260,23 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
     valid = distances > min_spacing
     candidates = candidates[valid]
     distances = distances[valid]
-    print(f"Initial viable candidates: {len(candidates)}")
 
+    # Get rid of other stuff we don't want (custom)
+    #   apoapse greater than 500
+    test_candidates = (candidates * width + lower)
+    test_candidates[:, ~mask] = reference[~mask]
+    ps = np.empty((len(test_candidates)))
+    for i in range(len(test_candidates)):
+        a, R_p, e, inc, _, _ = test_candidates[i]
+        sep = mm.get_sep_inc(a, inc, max(100, int(1/(0.5 * e))))
+        sep_mask = abs(sep["e"] - e) < min(e, 0.005)
+        poly = np.polyfit(sep["e"][sep_mask], sep["p"][sep_mask], 3)
+        p_sep = np.polyval(poly, e)
+        ps[i] = R_p * p_sep
+    apo_mask = ps/(1 - e) <= 500
+    candidates = candidates[apo_mask]
+
+    write_log(LOG_FILE, f"Initial viable candidates: {len(candidates)}")
     # Now do the interpolations for each candidate
     predictions = predict_local(points, values, candidates, tree, mask, k=35)
 
@@ -273,7 +309,7 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
         
         separation = np.minimum(separation,
                                 np.linalg.norm(periodic_delta(candidates, candidates[idx]), axis=1))
-    print(f"Candidates selected for Refinement: {len(selected)}")
+    write_log(LOG_FILE, f"Candidates selected for Refinement: {len(selected)}")
     # Transfer unused refinement slots to exploration
     n_explore = num - len(selected)
 
@@ -293,10 +329,10 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
         available[idx] = False
         separation = np.minimum(separation,
                                 np.linalg.norm(periodic_delta(candidates, candidates[idx]), axis=1))
-    print(f"Candidates selected for Exploration: {count}")
+    write_log(LOG_FILE, f"Candidates selected for Exploration: {count}")
 
     candidates = candidates[selected]
-    print(f"Candidates selected: {len(candidates)}")
+    write_log(LOG_FILE, f"Total candidates selected: {len(candidates)}")
     # Convert candidates back to proper units
     candidates = (candidates * width + lower)
     candidates[:, ~mask] = reference[~mask]
@@ -307,40 +343,52 @@ for file_path in [YAML_MASTER, YAML_WORKER, CSV_FILE]:
     if os.path.isfile(file_path):
         file_path.unlink()
 
-init_spins = [0.5]
-init_RRs = [1.1, 19]
-init_es = [0.1, 0.9]
-init_incs = [np.pi/4]
-init_Xrs = [0.0, np.pi]
-init_Xts = [0.0, np.pi]
+# Log file Header
+start_time = time.monotonic()
+with LOG_FILE.open("w", encoding="utf-8") as f:
+    f.write("========== Parameter Study ==========\n")
+    f.write(f"Started: {start_time}\n")
+    f.write(f"Evaluation Budget: {eval_budget}\n")
+    f.write(f"Timeout: {timeout} minutes\n")
+    f.write("=====================================\n\n")
 
 candidates = list(product(init_spins, init_RRs, init_es, init_incs, init_Xrs, init_Xts))
-n = len(candidates)
-eval_budget = 30000
-def batch_size(N, initial=n, iterations=15, min_batch=20, max_batch=300):
-    if N >= eval_budget:
-        return 0
-    
-    alpha = (eval_budget / initial)**(1 / iterations) - 1
-    size = int(np.ceil(alpha * N))
-    size = np.clip(size, min_batch, max_batch)
-
-    return int(min(size, eval_budget - N))
-
+#n = len(candidates)
 generation = 0
-
-while COUNTER < eval_budget:
+COUNTER = 0
+skipnum = 0
+skip_msg = " -     "
+while COUNTER - skipnum < eval_budget:
+    write_log(LOG_FILE, f"Beginning Generation {generation}.")
     num_added = write_to_yamls(candidates, [YAML_MASTER, YAML_WORKER])
+    write_log(LOG_FILE, f"Added {num_added} points to YAMLs.")
     if num_added == 0.0:
+        write_log(LOG_FILE, "No valid points added, ending parameter study.")
         break
-    evaluate_points(YAML_WORKER, DATA_FOLDER)
-    print(("*"*50 + "\n")*3, flush = True)
+    evaluate_points(f"param_study_g{generation + 1}", YAML_WORKER, DATA_FOLDER)#, timeout)
     YAML_WORKER.unlink()
-    write_to_csv(generation, DATA_FOLDER, CSV_FILE)
-    print(f"{COUNTER} out of {eval_budget} completed.")
-    if COUNTER >= eval_budget:
+    skipped = write_to_csv(generation, DATA_FOLDER, CSV_FILE)
+    if len(skipped) > 0:
+        write_log(LOG_FILE, f"Invalid points excluded from CSV: {len(skipped)}")
+        skip_msg += "\n -     ".join(skipped)   
+        skipnum += len(skipped)
+    write_log(LOG_FILE, f"{COUNTER - skipnum} out of {eval_budget} points recorded.")
+    if COUNTER - skipnum >= eval_budget:
+        write_log(LOG_FILE, "Evaluation Budget reached, ending parameter study.")
         break
-    candidates = get_candidates(bounds, CSV_FILE, num=min(int(np.clip(COUNTER*0.2, 20, 300)), eval_budget - COUNTER))
+    candidates = get_candidates(bounds, CSV_FILE, num=min(int(np.clip((COUNTER - skipnum)*0.2, 20, 300)), eval_budget - COUNTER + skipnum))
     generation += 1
 
-
+with LOG_FILE.open("a", encoding="utf-8") as f:
+    f.write("\n========== Parameter Study Summary ==========\n")
+    f.write(f"Ended: {datetime.now()}\n")
+    f.write(f"Total runtime: {timedelta(seconds=int(time.monotonic() - start_time))}\n")
+    f.write(f"Evaluation Budget:  {eval_budget}\n")
+    f.write(f"Launched:   {COUNTER}\n")
+    f.write(f"Successful: {COUNTER - skipnum}\n")
+    f.write(f"Failed:     {skipnum}\n")
+    f.write("===============================================\n")
+    if skipnum > 0:
+        f.write("\n========== Failed Run Report ==========\n")
+        f.write(skip_msg)
+        f.write("===========================================\n")
