@@ -330,7 +330,7 @@ def EMRIGenerator(a,
                     overall_mean = (proper_time[i-1] - proper_time[0]) / (i-1)
                     # if average dTau value is rapidly shrinking:
                     if recent_mean <= 0.001 * overall_mean:
-                        old_step = new_step
+                        old_step = new_step.copy()
                         # This is happening close enough to the pole that we will assume:
                         #   1) We can treat the area around the pole as a flat plane
                         #   2) We can approximate the movement of the particle in this plane as linear
@@ -340,26 +340,24 @@ def EMRIGenerator(a,
                         # The path the particle travels on is secant to Circle 2 and tangent to Circle 1 
                         #   such that a ray from the origin to the tangent point on Circle 1 bisects the path
                         # k is the ratio between these circles
-                        k = abs(inc)/min((np.pi - new_step[2]), new_step[2])
+                        alpha = min((np.pi - new_step[2]), new_step[2])
+                        k = abs(inc)/alpha
                         if k == 0.0:
                             # Orbit is polar, so the particle passes straight through the origin. Trivial
-                            phi_dist = np.pi if new_step[7] >= 0.0 else -np.pi
+                            phi_change = np.pi if new_step[7] >= 0.0 else -np.pi
                         else:
-                            cosp, sinp = np.cos(new_step[3]), np.sin(new_step[3])
-                            # m = the slopes of lines that are tangent to Circle 1 and intersect Circle 2 at our current position
-                            # There are two! Deeply Inconvenient!
-                            m = (cosp*sinp + np.array([1, -1])*k*np.sqrt(1 - k*k))/(cosp**2 - k*k)
-                            # phi_min = the phi values that correspond to the tangent points
-                            numerator = (sinp - m*cosp)/k
-                            phi_min = (np.arctan(m) + np.arcsin(np.clip(numerator/np.sqrt(1 + m*m), -1, 1)))%(2*np.pi)
-                            # Use phi_dot to determine which solution is right
-                            arr = (phi_min - new_step[3]%(2*np.pi))/new_step[7]
-                            phi_min_real = phi_min[0] if arr[0] > 0 else phi_min[1]
-                            # Now get the angular distance from the tangent to the current phi, add double that to get the NEW phi
-                            phi_dist = 2*min(abs(phi_min - old_step[3]%(2*np.pi)))*np.sign(old_step[7])
-                        new_step[3] += phi_dist
-                        # Estimate the elapsed time as d(phi)/phi_dot
-                        t_change = 2 * min((np.pi - np.abs(new_step[2]%(2*np.pi) - np.pi)), np.abs(new_step[2]%(2*np.pi) - np.pi)) / abs(new_step[6])
+                            # In this planar approximation the current position, the pole, and point of closest approach
+                            #   form a right triangle, with the angle associated equal to half of the phi-angle we care about.
+                            #   phi_dist/2 = cos(abs(inclination) / current theta separation) = cos(k)
+                            # But we also want to account for retrograde motion, so we add the sign of u_phi
+                            phi_change = 2 * np.arccos(k) * np.sign(new_step[7])
+                        new_step[3] += phi_change
+                        # Assuming constant angular speed (in coordinate time):
+                        ang_speed = np.sqrt(new_step[6]**2 + (np.sin(new_step[2]) * new_step[7])**2) / new_step[4]
+                        # The third leg of our triangle provides a distance
+                        phi_dist = 2 * alpha * (1 - k**2)
+                        # divide to get the change in time
+                        t_change = phi_dist / ang_speed
                         new_step[0] += t_change
                         # Scale up dTau so that we account for travel time across Circle 2
                         dTau = dTau*(new_step[0] - state[0])/(old_step[0] - state[0])

@@ -52,7 +52,7 @@ def run_single_inspiral(inspiral_cfg, logname, write_poll=20.0, folder=None, loc
         """Append a message to the worker log immediately."""
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
         sup_msg = f"[{timestamp}] - [worker_{pid}] - [{inspiral_cfg['label']}] {msg}"
-        write_log(logname, sup_msg, pid, lock)
+        write_log(logname, sup_msg, lock)
         print(f"[{timestamp}] - [worker_{pid}] {msg}", flush=True)
 
     # To bring everything to a stop and prevent horrible loops!
@@ -221,7 +221,7 @@ def lower_priority(proc):
     except (psutil.Error, OSError) as e:
         print(f"Priority set failed: {e}", flush=True)
 
-def write_log(log_file, msg, pid, lock=None):
+def write_log(log_file, msg, lock=None):
     """Append a message to the multiprocess log immediately."""
     def write():
         with open(log_file, "a", encoding="utf-8") as f:

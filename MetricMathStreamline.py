@@ -435,7 +435,7 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
 
         if np.shape(pos) != (4,):
             p, e, inc = params
-            if (not np.isclose( 0.5*(ri + ro), p/(1 - e**2),)) or (not np.isclose(min_thet, inc, atol=0.0003)):
+            if (not np.isclose( 0.5*(ri + ro), p/(1 - e**2))) or (not np.isclose(min_thet, inc, atol=(2*np.pi/360)/10)):
                 print("Non-viable parameters, begoofe")
                 return set_u_kerr(a, pos=[0.0, 20, np.pi/2, 0.0], velorient=[0.1, 0, np.pi/2])
 

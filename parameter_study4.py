@@ -26,19 +26,19 @@ bounds = np.array([[0.0, 1.0],                      # Spins
 mu = 1e-6
 n_radial = 10
 tol = 1e-14
-eval_budget = 300
+eval_budget = 5000
 timeout = 5   # In minutes
 
 init_spins = [0.5]
-init_RRs = [3] #[1.1, 19]
-init_es = [0.3] #[0.1, 0.9]
+init_RRs = [1.1, 19]
+init_es = [0.1, 0.9]
 init_incs = [np.pi/4]
-init_Xrs = [np.pi/4, 3*np.pi/4, 5*np.pi/4, 7*np.pi/4]
-init_Xts = [np.pi/4, 3*np.pi/4, 5*np.pi/4, 7*np.pi/4]
+init_Xrs = [np.pi/4, 5*np.pi/4]
+init_Xts = [np.pi/4, 5*np.pi/4]
 
 # Pick one!
 root = Path("D:\\EMRIData").resolve()
-root = Path(__file__).resolve().parent / "Testing"
+#root = Path(__file__).resolve().parent / "Testing"
 
 # Make two different YAMLs
 # - Master YAML that holds ALL evaluated points for the future
@@ -71,11 +71,12 @@ def write_to_yamls(points, yamls):
         COUNTER += 1
         a, R_p, e, inc, X_r, X_t = points[ix]
         sep = mm.get_sep_inc(a, inc, max(100, int(1/(0.5 * (e + 1e-8)))))
-        mask = abs(sep["e"][:len(sep["e"])//2] - e) < np.clip(e, 1e-8, 0.005)
-        poly = np.polyfit(sep["e"][mask], sep["p"][mask], 3)
+        sep_length = len(sep["e"])//2
+        mask = abs(sep["e"][:sep_length] - e) < np.clip(e, 1e-8, 0.005)
+        poly = np.polyfit(sep["e"][:sep_length][mask], sep["p"][:sep_length][mask], 3)
         p_sep = np.polyval(poly, e)
         p = R_p * p_sep
-        label  = f'param_study counter {COUNTER} X_r-{X_r/np.pi:.3f}pi X_t-{X_t/np.pi:.3f}pi inc-{inc/np.pi:.3f}pi R_p {R_p}'
+        label  = f'param_study-{COUNTER} X_r-{X_r/np.pi:.3e}pi X_t-{X_t/np.pi:.3e}pi e-{e:.3e}pi R_p {R_p}'
         entry  = f'  - label: "{label}"\n'
         entry += f'    endflag: "rad_orbit > {n_radial}"\n'
         entry += f'    a: {a}\n'
@@ -266,6 +267,7 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
     test_candidates = (candidates * width + lower)
     test_candidates[:, ~mask] = reference[~mask]
     ps = np.empty((len(test_candidates)))
+    es = np.empty((len(test_candidates)))
     for i in range(len(test_candidates)):
         a, R_p, e, inc, _, _ = test_candidates[i]
         sep = mm.get_sep_inc(a, inc, max(100, int(1/(0.5 * e))))
@@ -273,8 +275,10 @@ def get_candidates(bounds=bounds, csv_data=CSV_FILE, min_spacing=None, num=100, 
         poly = np.polyfit(sep["e"][sep_mask], sep["p"][sep_mask], 3)
         p_sep = np.polyval(poly, e)
         ps[i] = R_p * p_sep
-    apo_mask = ps/(1 - e) <= 500
+        es[i] = e
+    apo_mask = ps/(1 - es) <= 500
     candidates = candidates[apo_mask]
+    distances = distances[apo_mask]
 
     write_log(LOG_FILE, f"Initial viable candidates: {len(candidates)}")
     # Now do the interpolations for each candidate
@@ -347,7 +351,7 @@ for file_path in [YAML_MASTER, YAML_WORKER, CSV_FILE]:
 start_time = time.monotonic()
 with LOG_FILE.open("w", encoding="utf-8") as f:
     f.write("========== Parameter Study ==========\n")
-    f.write(f"Started: {start_time}\n")
+    f.write(f"Started: {datetime.now()}\n")
     f.write(f"Evaluation Budget: {eval_budget}\n")
     f.write(f"Timeout: {timeout} minutes\n")
     f.write("=====================================\n\n")
