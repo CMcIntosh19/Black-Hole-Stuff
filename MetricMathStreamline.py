@@ -1345,6 +1345,46 @@ def interpolate3(data, time):
         r_poly = spi.CubicSpline(time, data[:,0])
         return False
 
+def interpolate4(data, time):
+    '''
+    interpolates coordinate data to be evenly spaced in coordinate time
+    Fail state plots time against index twice?
+    automatically sets it to traversed angular distance in degrees (integerized) or length of original data, whichever is shorter
+
+    Parameters
+    ----------
+    data : N x 7 numpy array of floats
+        r, theta, and phi position of test particle, and also u^mu
+    time : N element numpy array of floats
+        coordinate time of test particle
+
+
+    Returns
+    -------
+    new_data : M x 7 numpy array of floats
+        r, theta, and phi position of test particle, and alsu u^mu, interpolated to be evenly spaced along new_time
+    new_time : M element numpy array of floats
+        coordinate time of test particle, interpolated to be evenly spaced
+        M is maximum of the length of the original time array or the integerized number of time units that have passed
+    '''
+    data = np.array(data)
+    num = int(np.rad2deg(np.sum(hav_angle(data[:-1,1], data[:-1,2], data[1:,1], data[1:,2]))))
+    new_time = np.linspace(time[0], time[-1], min(len(data), num))
+    try:
+        polys = [spi.CubicSpline(time, data[:, i]) for i in range(7)]
+        new_data = np.transpose([polys[i](new_time) for i in range(7)])
+        return new_data, new_time
+    except ValueError:
+        fig, ax = plt.subplots(4, 1)
+        ax[0].plot(np.diff(time))
+        ax[1].plot(data[:,0])
+        ax[2].plot(data[:,1])
+        ax[3].plot(data[:,2])
+        print("yo" if -1 in np.sign(np.diff(time)) else "no negs")
+        print("yop" if 0.0 in np.diff(time) else "no zos")
+        r_poly = spi.CubicSpline(time, data[:,0])
+        return False
+
 def interpolate3_linear(data, time):
     """
     Linearly interpolate r, theta, phi onto an evenly-spaced coordinate-time grid.
@@ -1875,7 +1915,7 @@ def trace_ortholize_njit(pos_list, a=0):
 
     return qmom
 
-def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=False):
+def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, pure=False):
     '''
     Calculates change in characteristic orbital values from path of test particle through space 
 
@@ -1898,63 +1938,81 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
         change in orbital characteristics (energy, cartesian components of L) per unit mass 
     '''
     if (ind2 - ind1) > 10:
+        # make sure the states are in a proper array
         states = np.array(states)
-        sphere, time = states[:, 1:4], states[:, 0] - states[0,0]
-        int_sphere, int_time = interpolate3(sphere, time)
+        # Interpolate them so that points are evenly spaced
+        # Also set int_time to start at 0 so that floating point stuff is less of an issue
+        stuff, time = states[:, 1:], states[:, 0] - states[0,0]
+        int_stuff, int_time = interpolate4(stuff, time)
+        #int_sphere, int_vels = int_stuff[:, :3], int_stuff[:, 3:]
+        num = len(int_time)
         if len(int_time) < 11:
-            # Interpolation stuff is too small! just pass zeros for now
+            # Interpolation stuff is too small! just pass no change in constants for now
             return np.zeros(4)
         div = np.mean(np.diff(int_time))
-        quad = trace_ortholize_njit(int_sphere, a)
-        delta = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+        dt_old = int_time[-1] - int_time[0]
+        # Get the quadrupole moment
+        quad = trace_ortholize_njit(int_stuff[:, :3], a)
+        # Make it traceless
         coolquad = traceless_quad(quad)
-        dt = np.mean(np.diff(int_time))
-        dt2, dt3 = matrix_derive3_numba(coolquad, dt) 
+        # Get the second and third derivatives
+        dt2, dt3 = matrix_derive3_numba(coolquad, div) 
 
-        # Get reference point values - radius and velocity from index 5
-        ref_r = int_sphere[5, 0]
-        drdt = np.zeros_like(int_time)
-        drdt[1:-1] = (int_sphere[2:, 0] - int_sphere[:-2, 0]) / (int_time[2:] - int_time[:-2])
-        ref_drdt = drdt[5]
-
-        # Create a phase space mapping of points on the latter half of the orbit
-        #  (exclude the last 5 points, since we want a buffer for the derivative stuff)
-        r_scale = np.std(int_sphere[:,0])
-        v_scale = np.std(drdt[1:-1])
-        r_candidates = int_sphere[len(int_time)//2:-5, 0]
-        drdt_candidates = drdt[len(int_time)//2:-5]
-        phase_space_diffs = ((r_candidates - ref_r)/r_scale)**2 + ((drdt_candidates - ref_drdt)/v_scale)**2
-
-        # Estimate the radial period
-        rad = max(find_rms(a*np.sign(constants[1]))*1.01, np.mean(int_sphere[:,0]))
-        Omega_phi = 1.0 / (rad**1.5 + a)
-        Omega_r = Omega_phi * np.sqrt(1 - 6/rad + 8*a/(rad**1.5) - 3*a*a/(rad**2))
-        T_r = 2*np.pi / Omega_r
-
-        # Calculate a number of anchor points based on how many radial periods have passed (rounding down)
-        N = int(np.nanmax([1, np.floor(int_time[-1]/T_r)]))
-        # Get the indexes of the candidates, sorted by proximity in phase space (and adjust the indexes to match the original data)
-        sorted_ix = np.argsort(phase_space_diffs) + len(int_time)//2
-        # Grab the first N indexes, since these correspond to the best matches
-        candidates = sorted_ix[:N]
-        # Grab the BIGGEST index, since that corresponds to the one FURTHEST from the start and will give us as many full orbits as possible
-        # (with the assumption that it will usually just be one, but could be more)
-        ref_ix = np.max(candidates)                       
-
-        # If the sign of the radial velocity doesn't match (fully in the wrong phase of the orbit)
-        # Just grab index -5 and take basically the whole thing
-        if (np.sign(drdt[5]) != np.sign(drdt[ref_ix])) or test:
+        if pure:
+            # if we have a pure geodesic, don't bother with this other stuff
             ref_ix = -5
+        else:
+            # Otherwise, we want to try and snap to the nearest full orbit so we don't
+            #   overlap with other integrations
+
+            # Get reference point values - radius and velocity from index 5
+            ref_r = int_stuff[5, 0]
+            ref_drdtau = int_stuff[5, 4]
+
+            # Create a phase space mapping of points on the latter half of the orbit
+            #   (exclude the last 5 points, since we want a buffer for the derivative stuff)
+            #   (It's fine to do this since we explicitly pass MORE than a full integer number of orbits for double buffer)
+            r_scale = np.std(int_stuff[:, 0]) + 1e-14
+            v_scale = np.std(int_stuff[:, 4]) + 1e-14
+            r_candidates = int_stuff[len(int_time)//2:-5, 0]
+            drdtau_candidates = int_stuff[len(int_time)//2:-5, 4]
+            phase_space_diffs = ((r_candidates - ref_r)/r_scale)**2 + ((drdtau_candidates - ref_drdtau)/v_scale)**2
+
+            # Estimate the radial period
+            rad = max(find_rms(a*np.sign(constants[1]))*1.01,  # Slightly larger than ISCO
+                      np.mean(int_stuff[:,0]))
+            Omega_phi = 1.0 / (rad**1.5 + a)
+            Omega_r = Omega_phi * np.sqrt(1 - 6/rad + 8*a/(rad**1.5) - 3*a*a/(rad**2))
+            T_r = 2*np.pi / Omega_r
+
+            # Calculate a number of anchor points based on how many radial periods have passed (rounding down, minimum 1)
+            N = int(np.nanmax([1, np.floor(int_time[-1]/T_r)]))
+            # Get the indexes of the candidates, sorted by proximity in phase space (and adjust the indexes to match the original data)
+            sorted_ix = np.argsort(phase_space_diffs) + len(int_time)//2
+            # Grab the first N indexes, since these correspond to the best matches
+            candidates = sorted_ix[:N]
+            # Grab the BIGGEST index, since that corresponds to the one FURTHEST from the start and will give us as many full orbits as possible
+            # (with the assumption that it will usually just be one, but could be more)
+            ref_ix = np.max(candidates)                       
+
+            # If the sign of the radial velocity doesn't match (fully in the wrong phase of the orbit)
+            # Just grab index -5 and take basically the whole thing
+            if (np.sign(int_stuff[5, 4]) != np.sign(int_stuff[ref_ix, 4])) or (r_scale < 5e-14 or v_scale < 5e-14):
+                ref_ix = -5
+
+        # Cut the arrays down to the relevant parts
         dt2 = dt2[5:ref_ix]
         dt3 = dt3[5:ref_ix]
         int_time = int_time[5:ref_ix]   
-        int_sphere = int_sphere[5:ref_ix]    
-        true_dt = int_time[-1] - int_time[0]
+        int_stuff = int_stuff[5:ref_ix]
+        # Get the total change in coordinate time across the relevant part 
+        dt_new = int_time[-1] - int_time[0]
 
+        # Calculate the changes in energy and angular momentum
         dedt = (-1/5)*(np.einsum('ijk,ijk ->i', dt3, dt3) - (1/3)*np.einsum('ijj,ikk ->i', dt3, dt3))
         dldt = compute_dldt(dt2, dt3)
-        dE = mu*np.sum(dedt*div)
-        dLx, dLy, dLz = mu*np.sum(dldt*div, axis=0)
+        dE = mu*np.trapezoid(dedt*div) * dt_old / dt_new
+        dLx, dLy, dLz = mu*np.trapezoid(dldt*div, axis=0) * dt_old / dt_new
 
         E0, L0, C0 = constants
         if a == 0:
@@ -1967,19 +2025,25 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
         if "inc0" in label:
             # Constant inclination prescription
             if L0 != 0.0:
-                dC = 2*dLz*C0/L0 
+                if "geo" in label:
+                    dC = 2*dLz*C0/L0 
+                elif "kep" in label:
+                    dC = 2 (L0 * dLz /(1 - z2) - (a**2) * z2 * E0 * dE)
             else:
                 #polarrr
-                metric, chris = kerr_2(state, a)
-                theta = state[2]
-                fmom = np.matmul(metric, state[4:])
-                L = np.sqrt(fmom[2]**2 + (fmom[3]**2)/(np.sin(theta)**2))
-                cart_state = sph2cart(state, a)
-                L_dir = np.cross(cart_state[1:4], cart_state[5:])
-                L_vec = L*L_dir/np.linalg.norm(L_dir)
-                dC = 2*(L_vec[0]*dLx + L_vec[1]*dLy 
-                        - (a*a)*((1 - E0**2)*np.sin(theta)*np.cos(theta)*(int_sphere[-1,1] - int_sphere[0,1])
-                                 + E0*dE*(np.cos(theta)**2)))
+                int_states = np.hstack((int_time, int_stuff))
+                fmom = np.array([kerr_2(int_state, a)[0] @ int_state[4:] for int_state in int_states])
+                thetas = int_states[:, 2]
+                dthetas = div * int_states[:, 6] / int_states[:, 4]
+                Es = -fmom[:, 0]
+                L_non_ax = fmom[:, 2]**2 + (fmom[:, 3]**2)/(np.tan(thetas)**2)
+                int_cart_states = sph2cart_vec(int_states, a)
+                L_dir = np.cross(int_cart_states[:, 1:4], int_cart_states[:, 5:])
+                L_vec = L_dir * (np.sqrt(L_non_ax)/np.linalg.norm(L_dir[:, :2], axis=1))[:, None]
+                dCdt = 2 * (L_vec[:, 0] * dldt[:, 0] * mu * div + L_vec[:, 1] * dldt[:, 1] * mu * div
+                            - 2 * a * a * np.cos(thetas) * (dthetas * np.sin(thetas) * (1 - Es**2)
+                                                            + np.cos(thetas) * Es * dedt * mu * div))
+                dC = np.sum(dCdt) * dt_old / dt_new
 
         elif "leastsq" in label:
             # ============================================================
@@ -2124,11 +2188,11 @@ def peters_integrate(states, a, mu, ind1, ind2, state, constants, label, test=Fa
     
         else:
             # Radial prescription set to default
-            P = E0*(int_sphere[:, 0]**2 + a*a) - a*L0
-            D = int_sphere[:, 0]*(int_sphere[:, 0] - 2) + a*a
-            dC = np.sum(((2*P*(int_sphere[:, 0]**2 + a*a)/D - 2*a*(a*E0 - L0))*dedt + (-2*P*a/D + 2*(a*E0 - L0))*dldt[:, 2])*div*mu)
+            P = E0*(int_stuff[:, 0]**2 + a*a) - a*L0
+            D = int_stuff[:, 0]*(int_stuff[:, 0] - 2) + a*a
+            dC = np.sum(((2*P*(int_stuff[:, 0]**2 + a*a)/D - 2*a*(a*E0 - L0))*dedt + (-2*P*a/D + 2*(a*E0 - L0))*dldt[:, 2])*div*mu)
 
-        return np.array([dE, dLz, dC, true_dt])
+        return np.array([dE, dLz, dC, dt_new])
     else:
         return np.zeros(4)
 

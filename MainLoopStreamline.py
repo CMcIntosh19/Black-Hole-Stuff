@@ -219,9 +219,9 @@ def EMRIGenerator(a,
     inc = np.sign(cons[1])*np.arccos(min(1.0, np.mean(np.abs(zs[1:3]))))
     val = get_true_anom(all_states[0], r0, e)
     # Get the approximate radial period for circular orbits
-    PERIOD = 2 * np.pi / (np.sqrt(1 - 6/r0 + 8*a/(r0**1.5) + 8*(a**2)/(r0*r0)) / (r0**1.5 + a))
+    PERIOD = 2 * np.pi / (np.sqrt(1 - 6/r0 + 8*a/(r0**1.5) - 3*(a**2)/(r0*r0)) / (r0**1.5 + a))
     # But it blows up at ISCO, so cap it when necessary (probably won't come up)
-    PERIOD = min(PERIOD, 7*(r0**1.5) + 1000, r0)
+    PERIOD = min(PERIOD, 7*(r0**1.5) + 1000)
 
     true_anom = np.full(capacity, np.nan, dtype=complex)
     true_anom[0] = (val if np.isnan(val) == False else 0.0)
@@ -351,18 +351,27 @@ def EMRIGenerator(a,
                             #   phi_dist/2 = cos(abs(inclination) / current theta separation) = cos(k)
                             # But we also want to account for retrograde motion, so we add the sign of u_phi
                             phi_change = 2 * np.arccos(k) * np.sign(new_step[7])
-                        new_step[3] += phi_change
                         # Assuming constant angular speed (in coordinate time):
                         ang_speed = np.sqrt(new_step[6]**2 + (np.sin(new_step[2]) * new_step[7])**2) / new_step[4]
                         # The third leg of our triangle provides a distance
                         phi_dist = 2 * alpha * (1 - k**2)
                         # divide to get the change in time
                         t_change = phi_dist / ang_speed
+
+                        # Account for change in x^t
                         new_step[0] += t_change
                         # Scale up dTau so that we account for travel time across Circle 2
                         dTau = dTau*(new_step[0] - state[0])/(old_step[0] - state[0])
+                        # Account for radial motion
+                        new_step[1] += (new_step[5] / new_step[4]) * t_change
+                        # x^t remains unchanged by the nature of the construction
+                        # Advance x^phi 
+                        new_step[3] += phi_change
                         # Flip the sign on theta_dot so now it's moving away from the pole
                         new_step[6] *= -1
+                        # Solve for the state again so the new velocity matches orbital constants
+                        new_step = mm.recalc_state3(mm.getCons(new_step, a), new_step, a, tol=err_target)
+                        
 
                 # Pass the current dTau along to old_dTau so we can actually record it
                 old_dTau = dTau
@@ -380,26 +389,32 @@ def EMRIGenerator(a,
             metric = mm.kerr(new_step, a)[0]
             # This shouldn't generally trigger, but just in case let's make sure we're on the mass shell
             # This also makes sure we're travelling foreward in time but maybe there's a use case for allowing backwards time? Later
-            test = mm.check_interval_w_metric(metric, new_step, a)
-            counter2 = 0
-            while (abs(test+1) > (err_target) or new_step[4] < 0.0) and counter2 < 10:
-                old_step = np.copy(new_step)
-                gtt, gtp = metric[0,0], metric[0,3]
-                # Try to change t_dot to put us back on the mass shell
-                # This does actually change the energy, but usually (hopefully) not by much if this ever triggers
-                disc = 4*(gtp*new_step[4]*new_step[7])**2 - 4*gtt*(new_step[4]**2)*(np.einsum('ij, i, j ->', metric[1:,1:], new_step[5:], new_step[5:]) + 1)
-                delt = (-2*gtp*new_step[4]*new_step[7] - np.sqrt(disc))/(2*gtt*new_step[4]*new_step[4])
-                new_step[4] *= delt
-                test = mm.check_interval_w_metric(metric, new_step, a)
-                counter2 += 1
-
-            # If tweaking t_dot didn't work, just put it back the way it was - no reason to have a new bad answer when we have an old one that's consistent
-            if (test+1) > err_target or new_step[4] < 0.0:
-                new_step = np.copy(old_step)
+            if "wonk" not in label:
+                old_test = mm.check_interval_w_metric(metric, new_step, a)
+                test = old_test
                 counter2 = 0
-                
-            if counter2 > 0:
-                issues.append((i, new_step[0], delt))
+                old_step = np.copy(new_step)
+                while (abs(test+1) > (err_target) or new_step[4] < 0.0) and counter2 < 10:
+                    gtt, gtp = metric[0,0], metric[0,3]
+                    # Try to change t_dot to put us back on the mass shell
+                    # This does actually change the energy, but usually (hopefully) not by much if this ever triggers
+                    disc = 4*(gtp*new_step[4]*new_step[7])**2 - 4*gtt*(new_step[4]**2)*(np.einsum('ij, i, j ->', metric[1:,1:], new_step[5:], new_step[5:]) + 1)
+                    kappa = (-2*gtp*new_step[4]*new_step[7] + np.array([-1, 1])*np.sqrt(disc))/(2*gtt*new_step[4]*new_step[4])
+                    try:
+                        ix = np.where(kappa > 0)[0][0]
+                    except:
+                        ix = 0
+                    new_step[4] *= kappa[ix]
+                    test = mm.check_interval_w_metric(metric, new_step, a)
+                    counter2 += 1
+
+                # If tweaking t_dot didn't work, just put it back the way it was - no reason to have a new bad answer when we have an old one that's consistent
+                if (abs(test+1) > err_target and abs(old_test + 1) < abs(test+1)) or new_step[4] < 0.0:
+                    new_step = np.copy(old_step)
+                    counter2 = 0
+                    
+                if counter2 > 0:
+                    issues.append((i, new_step[0], kappa))
 
             rkfull.append(time.perf_counter() - rkcount)
 
@@ -419,7 +434,7 @@ def EMRIGenerator(a,
                     skip_count += 1
 
             if (trigger == True) and abs(new_step[0] - tracker[j+1][-2]) > 0.03*PERIOD:
-                #register when we've gone 1% of a radial orbit past pot_min
+                #register when we've gone 3% of a radial orbit past pot_min
                 trigger = False
                 concount = time.perf_counter()
                 update = pure or True
