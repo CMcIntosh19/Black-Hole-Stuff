@@ -172,11 +172,11 @@ def find_resonance(
     return results
 
 do_plots = True
-denom = 5
+denom = 3
 resonances = sorted({Fraction(i, j) for j in range(2, denom + 1) for i in range(1, j)},
                     key=lambda r: (r.denominator, r.numerator))
 
-p0, e0, inc0, a0 = 12, 0.6, np.pi/3, 0.7
+p0, e0, inc0, a0 = 12, 0.3, np.pi/4, 0.6
 results = {
     var: find_resonance(
         p0, e0, inc0, a0,
