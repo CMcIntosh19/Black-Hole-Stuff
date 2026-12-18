@@ -210,7 +210,7 @@ def kerr(state, a):
 def kerr_2(state, a):
     r, theta, a = np.real(state[1]), np.real(state[2]), np.real(a)
     cosi = np.cos(theta)
-    sine = np.sqrt(1 - cosi**2)
+    sine = np.sin(theta)
     if abs(sine) >= 1e-15:
         cota = cosi/sine
     else:
@@ -405,9 +405,8 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
                 w = (2*pos[1]*a / (rho2*tri + 2*pos[1]*(a*a + pos[1]*pos[1])))
                 new = np.array([*pos[:4], 1/np.sqrt(al2), 0.0, 0.0, w/np.sqrt(al2)])  
         else:
-            ri, ro, rm, thet_ = root_getter2(*cons, a)
+            ri, ro, rm, inc = root_getter2(*cons, a)
             p, e = 0.5 * ri * ro / (ro + ri), (ro - ri)/(ro + ri)
-            inc = np.sign(cons[1]) * thet_
             if np.shape(phase) == (3,):
                 X_r, X_t, X_p = phase
                 r = p / (1 + e * np.cos(X_r))
@@ -426,21 +425,29 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
         #print("Calculating initial velocity from orbital parameters r0, e, i (WIP)")
         cons = schmidtparam4(*params, a)
         if np.shape(cons) != (3,):
-            print("Constants didn't work")
-            return np.full(8, np.nan), np.full(3, np.nan)
+            #print("Parameter input invalid.")
+            return np.full(8, np.nan), np.array([cons[0], np.nan, np.nan])
+            # Relevant error codes listed in schmidtparam4
         else:
-            ri, ro, rm, thet_ = root_getter2(*cons, a)
+            try:
+                ri, ro, rm, thet_ = root_getter2(*cons, a)
+            except:
+                #print("root_getter2 failed?")
+                return np.full(8, np.nan), np.array([106, np.nan, np.nan])
 
         if np.shape(pos) != (4,):
             p, e, inc = params
-            if (not np.isclose( 0.5*(ri + ro), p/(1 - e**2))) or (not np.isclose(thet_, abs(inc), atol=(2*np.pi/360)/10)):
-                print("Not close enough")
-                return np.full(8, np.nan), np.full(3, np.nan)
+            if (not np.isclose( 0.5*(ri + ro), p/(1 - e**2))):
+                #print("Radial turning point mismatch")
+                return np.full(8, np.nan), np.array([201, np.nan, np.nan])
+            elif (not np.isclose(thet_, inc, atol=(2*np.pi/360)/10)):
+                #print("Polar turning point mismatch")
+                return np.full(8, np.nan), np.array([202, np.nan, np.nan])
 
             if np.shape(phase) == (3,):
                 X_r, X_t, X_p = phase
                 r = p / (1 + e * np.cos(X_r))
-                theta = np.pi/2 - (np.pi/2 - abs(inc)) * np.cos(X_t)
+                theta = (abs(inc) + (np.pi - 2*abs(inc))*np.sin(X_t/2)**2)
                 phi = X_p
                 r_dot = np.sin(X_r)             # Only maintaining sign
                 theta_dot = np.sin(X_t)         # Only maintaining sign
@@ -448,8 +455,11 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
                 pos = [0.0, r, theta, phi, 1, r_dot, theta_dot, phi_dot] 
             else:
                 pos = np.array([0.0, p, np.pi/2, 0.0])
-
-        new = recalc_state2(cons, pos, a)
+        try:
+            new = recalc_state2(cons, pos, a)
+        except:
+            # recalc_state2!! no!!
+            return np.full(8, np.nan), np.array([107, np.nan, np.nan])
 
     elif np.shape(pos) == (4,):
         pos = np.real(pos)
@@ -461,9 +471,9 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
             beta, eta, xi = velorient
             #eta is radial angle - 0 radians is radially outwards, pi/2 radians is in the phi direction
             #xi is up/down - 0 radians is in the -theta direction, pi/2 radians is no theta component
-            if (beta > 1):
-                print("Tetrad velocity exceeds c.")
-                return np.full(8, np.nan), np.full(3, np.nan)
+            if (beta > 1.0):
+                #print("Tetrad velocity exceeds c.")
+                return np.full(8, np.nan), np.array([301, np.nan, np.nan])
             gamma = 1/np.sqrt(1 - beta**2)
             tilde = np.array([gamma, gamma*beta*np.cos(eta), -gamma*beta*np.sin(eta)*np.cos(xi), gamma*beta*np.sin(eta)*np.sin(xi)])
 
@@ -472,11 +482,9 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
             rdot, thetadot, phidot = vel4[1]/vel4[0], vel4[2]/vel4[0], vel4[3]/vel4[0]
             vel_2 = (rdot**2 + thetadot**2 + phidot**2)
             beta = np.sqrt(vel_2)
-            if beta >= 1.0:
-                print("Tetrad velocity exceeds or equals c, Normalizing to 0.01")
-                rdot, thetadot, phidot = np.array([rdot, thetadot, phidot])*(0.01/beta)
-                vel_2 = (rdot**2 + thetadot**2 + phidot**2)
-                beta = np.sqrt(vel_2)
+            if beta > 1.0:
+                #print("Tetrad velocity exceeds c.")
+                return np.full(8, np.nan), np.array([301, np.nan, np.nan])
             gamma = 1/np.sqrt(1 - vel_2)
             tilde = np.array([gamma, gamma*rdot, gamma*thetadot, gamma*phidot])
 
@@ -484,8 +492,8 @@ def set_u_kerr(a, cons=False, velorient=False, vel4=False, params=False, pos=Fal
         new = np.array([*pos, *new])
 
     else:
-        print("Insufficent information provided")
-        return np.full(8, np.nan), np.full(3, np.nan)
+        #print("Insufficent information provided")
+        return np.full(8, np.nan), np.array([401, np.nan, np.nan])
 
     if np.shape(cons) != (3,):
         cons = getCons(new, a)
@@ -666,10 +674,10 @@ def schmidtparam4(p, e, inc, a, tick=False):
         energy, angular momentum, and carter constant per unit mass
     '''
     # Based primarily on Schmidt 2002
-    if ((p <= 0) or (e < 0)) or (abs(a) > 1):
-        return [1]    # Undefined
+    if ((p <= 0) or (e < 0)) or ((abs(a) > 1) or abs(inc) > np.pi/2):
+        return [101]    # Undefined
     if e >= 1:
-        return [2]    # Parabolic/Hyperbolic orbits, I don't have handling for these
+        return [102]    # Parabolic/Hyperbolic orbits, I don't have handling for these
     z = np.cos(inc)
     z2 = z*z
     a2 = a*a
@@ -734,31 +742,37 @@ def schmidtparam4(p, e, inc, a, tick=False):
         L = (2*g1*E - prefix*np.sqrt(4*g1*g1*E*E + 4*h1*(f1*E*E - d1)))/(-2 * h1)
         C = z2*(a2*(1 - E*E) + L*L/(1 - z2))
     
-
     if tick:
         # Try to correct until it looks right
         poly = [E**2 - 1, 2, (a2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)]
         poly2 = np.polyder(poly)
         big = np.max(np.roots(poly2))
         h = np.polyval(poly, big)
-        while np.iscomplex(h) or h < 0.0:
+        count = 0
+        while (np.iscomplex(h) or h < 0.0):
+            count += 1
+            if count >= 100:
+                return [103]   # Couldn't find a quick fix
             E *= 1 + 1e-15
             poly = [E**2 - 1, 2, (a2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)]
             poly2 = np.polyder(poly)
             big = np.max(np.roots(poly2))
             h = np.polyval(poly, big)
-    else:
+
+    #else:
         # just return something bad if something doesn't look right
-        rp, ra = p/(1 + e), p/(1 - e)
-        rp_c, ra_c, _, theta_ = root_getter2(E, L, C, a)
+        #rp, ra = p/(1 + e), p/(1 - e)
+        #rp_c, ra_c, rm_c, theta_c = root_getter2(E, L, C, a)
 
-
-        if np.any(np.iscomplex([rp_c, ra_c, _, theta_])):
-            return [3]              # plunging orbit (or weird inclination stuff?), can't handle that right now
-        elif (np.isclose(rp, rp_c) and np.isclose(ra, ra)) and np.isclose(np.rad2deg(inc), np.sign(L)*np.rad2deg(theta_), atol=1/60):
-            pass                    # All the values are close to what they should be!
-        else:
-            return [3]              # Something isn't right!
+        #if np.any(np.iscomplex([rp_c, ra_c])):
+        #    print(rp_c, ra_c, rm_c)
+        #    return [104]              # plunging orbit (can't handle that right now)
+        #elif np.iscomplex(theta_c):
+        #    return [105]
+        #elif (np.isclose(rp, rp_c) and np.isclose(ra, ra)) and np.isclose(np.rad2deg(inc), np.sign(L)*np.rad2deg(theta_), atol=1/60):
+        #    pass                    # All the values are close to what they should be!
+        #else:
+        #    return [106]              # Something isn't right!
     return [E, L, C]
 
 def schmidtcircle(p, i, a, tick=False):
@@ -819,7 +833,7 @@ def schmidtcircle(p, i, a, tick=False):
     return [E, L, C]
 
 @njit
-def getCons(state, a):
+def getCons_tensor(state, a):
     metric, _ = kerr_2(state, a)  # assuming this returns (metric, chris), and we only need metric
     u = state[4:]
 
@@ -839,6 +853,37 @@ def getCons(state, a):
             temp += kill[i, j] * u[i] * u[j]
 
     cart = temp - (a * ene - Lz)**2
+    return np.array([ene, Lz, cart])
+
+@njit
+def getCons(state, a):
+    metric, _ = kerr_2(state, a)  # assuming this returns (metric, chris), and we only need metric
+    u = state[4:]
+
+    # Replace np.matmul(metric, u) with explicit dot product
+    stuff = np.zeros(4)
+    for i in range(4):
+        for j in range(4):
+            stuff[i] += metric[i, j] * u[j]
+    kappa = 0.0
+    for i in range(4):
+        kappa -= u[i] * stuff[i]
+
+    ene = -stuff[0]
+    Lz = stuff[3]
+
+    # Direct Carter constant calculation
+    theta = state[2]
+
+    cos_th = np.cos(theta)
+    sin_th = np.sin(theta)
+
+    if Lz == 0.0:
+        polar_term = 0.0
+    else:
+        polar_term = (Lz*cos_th/sin_th)**2
+
+    cart = (stuff[2]**2 + a*a*(kappa - ene*ene)*cos_th**2 + polar_term)
     return np.array([ene, Lz, cart])
 
 def kill_tensor(state, a):
@@ -1121,9 +1166,10 @@ def recalc_state2(constants, state, a):
     rad, theta = state[1], state[2]
 
     cos_th = np.cos(theta)
+    sin_th = np.sin(theta)
     cos_th2 = cos_th**2
-    sin_th2 = 1 - cos_th**2
-    sin_th = np.sqrt(sin_th2)
+    sin_th2 = sin_th**2
+    
 
     # Metric functions
     Sig = lambda r, z: r*r + (a*z)**2
@@ -1138,11 +1184,27 @@ def recalc_state2(constants, state, a):
 
     # ===== First integrals =====
     tlam = -a*(a*E*(sin_th2) - L) + ((rad**2 + a**2)/Tri(rad))*P(rad)
-    r_r = np.array([E**2 - 1, 2, (a**2)*(E**2 - 1) - L**2 - C, 2*((a*E - L)**2 + C), -C*(a**2)])
-    #if np.any(np.array([R(rad), np.polyval(r_r, rad)]) < 0):
-        #print(R(rad), np.polyval(r_r, rad))
-    rlam = np.sqrt(R(rad))
-    thelam = -np.sqrt(T(cos_th))/sin_th
+
+    eps = np.finfo(float).eps
+
+    # Radial potential and numerical tolerance
+    Rval = R(rad)
+    Rscale = (abs(P(rad)**2) + abs(Tri(rad)*(rad*rad + (a*E - L)**2 + C)))
+    Rtol = 64 * eps * Rscale
+
+    # Polar potential and numerical tolerance
+    A = a*a*(1.0 - E*E)
+    Tval = T(cos_th)
+    Tscale = (abs(C) + abs((C + A + L**2)*cos_th2) + abs(A*cos_th2**2))
+    Ttol = 64 * eps * Tscale
+
+    # Reject significantly negative potentials
+    if Rval < -Rtol or Tval < -Ttol:
+        return np.full(8, np.nan)
+
+    # Clamp numerical negative residuals
+    rlam = np.sqrt(max(Rval, 0.0))
+    thelam = -np.sqrt(max(Tval, 0.0))/sin_th
     philam = -(a*E - (L/(sin_th2))) + (a/Tri(rad))*P(rad)
 
     # Convert to proper time
@@ -2763,12 +2825,60 @@ def freqs_finder5(cons, a):
     return False
     
 def root_getter2(E, L, C, a):
+    # Wonky accuracy for e < 10^6
+    A = a*a*(1 - E*E)
+    scale = max(1.0, abs(C), L**2, abs(A))
+    tol = 64 * np.finfo(float).eps * scale
+    if C < -tol or A < 0.0:
+        return np.full(4, np.nan)
+    
     R_poly = np.array([(E**2 - 1.0), 2.0, ((a**2)*(E**2 - 1.0) - L**2 - C),  (2*((L - a*E)**2) + 2*C), -(a**2)*C])
-    T_poly = np.array([(a**2)*(1 - E**2), 0.0, -(C + (a**2)*(1 - E**2) + L**2), 0.0, C])
     _, _, rp, ra = np.sort_complex(np.roots(R_poly))
     _, _, rm = np.sort_complex(np.roots(np.polyder(R_poly)))
-    _, _, z_, _ = np.sort_complex(np.roots(T_poly))
-    theta_ = np.arccos(z_)
+
+    eps = np.finfo(float).eps
+    # Relative scale for checking imaginary part
+    rscale = max(1.0, abs(rm))
+    if abs(rm.imag) <= 64 * eps * rscale:
+        r0 = rm.real
+        if r0 > 0.0:
+            # Potential and curvature at stationary point
+            Rval = np.polyval(R_poly, r0)
+            Rpp = np.polyval(np.polyder(R_poly, 2), r0)
+            
+            # Numerical scale of polynomial evaluation
+            Rscale = np.polyval(np.abs(R_poly), abs(r0))
+            Rtol = 64 * eps * Rscale
+            e_resolution = np.sqrt(2.0 * Rtol / (r0**2 * abs(Rpp)))
+
+            if Rpp < 0.0 and abs(Rval) <= Rtol:
+                # Estimated uncertainty in repeated roots
+                rtol = np.sqrt(2.0 * Rtol / abs(Rpp))
+
+                # Additional allowance for numerical root-finding error
+                rtol *= 4.0
+
+                # Check proximity of both outer roots
+                if max(abs(rp - r0), abs(ra - r0)) <= rtol:
+
+                    # Numerically indistinguishable from a spherical orbit
+                    rp = r0
+                    ra = r0
+                    rm = r0
+
+    C = max(C, 0.0)
+    B = A + L*L + C
+    
+    z2 = np.clip(2*C / (B + np.hypot(C + L*L - A, 2*np.sqrt(A)*L)), 0, 1)
+    cos_th_ = np.sqrt(z2)
+
+    if z2 < 0.5 or L == 0:
+        sin_th_ = np.sqrt(1.0 - z2)
+    else:
+        sin_th_ = np.sqrt(L*L / (-A*z2 + L*L + C))
+        
+    sin_th_ *= np.sign(L)
+    theta_ = np.arctan2(sin_th_, cos_th_)
     return np.real_if_close([rp, ra, rm, theta_])
 
 def root_getter(E, L, C, spin):

@@ -12,9 +12,7 @@ root = Path("D:\\EMRIData").resolve()
 root = Path(__file__).resolve().parent / "Testing"
 
 # Final csv file
-CSV_FILE = root / "geo_validation.csv"
-# Validation log file
-LOG_FILE = root / "validation_log.log"
+CSV_FILE = root / "init_validation.csv"
 
 # When you do random stuff make sure to record the seed
 # put all this stuff in a CSV I think
@@ -35,14 +33,24 @@ limit_traj = np.array([[0.6, 12, 0.0, 90, False],        # Circular
                                                   # Resonant (TBD)
 
 trajectories = np.vstack((rep_traj, limit_traj))
+traj_names = [
+    "Quasi-spherical",
+    "Zoom-whirl",
+    "Near-polar",
+    "Generic",
+    "Circular",
+    "Spherical",
+    "Polar",
+    "Schwarzschild",
+    "Weak-field",
+    "Retrograde equatorial",
+    "Near-separatrix"
+]
 
 # Make a big grid of all the possible phase angles
-X_r = np.linspace(0, 360, 60)
-X_t = np.linspace(0, 360, 60)
+X_r = np.deg2rad(np.linspace(0, 360, 60, endpoint=False))
+X_t = np.deg2rad(np.linspace(0, 360, 60, endpoint=False))
 
-total = len(trajectories) * len(X_r) * len(X_t)
-count = 0
-thresh = 1
 # Orbital parameter recovery
 #   calculate generate initial state
 #   calculate E, L, C
@@ -54,24 +62,75 @@ with open(CSV_FILE, "w", newline="") as f:
                      "E_i", "L_i", "C_i",                                        # Corresponding input constants
                      "r", "theta", "ut", "ur", "utheta", "uphi",                 # r-coord, theta-coord, 4-velocity
                      "E_c", "L_c", "C_c", "ms",                                  # Constants from position + 4-velocity, mass-shell check
-                     "rand", "fail"])                                            # "random state" flag, failure flag (for now just 0 if pass)
+                     "p_c", "e_c", "inc_c",                                      # parameters from reconstructed constants
+                     "rand", "fail",                                             # "random state" flag, failure flag 
+                     "name"])
     for i in range(len(trajectories)):
-        count += 1
-        if count/total > thresh:
-            print(f"Completed ~{100 * count/total:.2f}% of run")
-            thresh += 1
+        name = traj_names[i]
         a, p, e, inc, rand = trajectories[i]
         inc_rad = np.deg2rad(inc)
 
         for x_r, x_t in product(X_r, X_t):
-            state, cons = mm.set_u_kerr(a, params=[p, e, inc_rad], phase=[x_r, x_t, 0.0])
-            cons2 = mm.getCons(state, a)
-            mass_shell = mm.check_interval(mm.kerr_2, state, a)
+            try:
+                state, cons = mm.set_u_kerr(a, params=[p, e, inc_rad], phase=[x_r, x_t, 0.0])
+            except:
+                state, cons = np.full(8, np.nan), np.array([501, np.nan, np.nan])
+
+            try:
+                cons2 = mm.getCons(state, a)
+            except:
+                cons2 = np.full(3, np.nan)
+
+            try:
+                mass_shell = mm.check_interval(mm.kerr_2, state, a)
+            except:
+                mass_shell = np.nan
+
+            try:
+                ri, ro, _, thet_ = mm.root_getter2(*cons2, a)
+                denom = ro + ri
+                p_c, e_c = 2 * ro * ri / denom, (ro - ri)/denom
+                inc_c = np.rad2deg(thet_)
+            except:
+                p_c, e_c, inc_c = np.full(3, np.nan)
+
+            if np.any(~np.isfinite(cons)):
+                # Initial constants failed for some reason
+                fail = cons[0]
+                # 101 - (a, p, e, inc) outside defined region
+                # 102 - e >= 1 (Don't currently have machinery for para/hyperbolic orbits)
+                # 103 - Tried and failed to adjust constants to reasonable values (shouldn't trigger here)
+                # 104 - recalculated turning points correspond to plunging orbit (no machinery)
+                # 105 - complex z_ (don't actually know what this means, but it sure ain't right)
+                # 106 - root_getter2 crapped out in set_u_kerr?
+                # 107 - recalc_state2 failure
+                # 201 - radial turning point mismatch
+                # 202 - polar turning point mismatch
+                # 301 - tetrad velocity exceeds c (shouldn't trigger here)
+                # 401 - Insufficient info provided to initialize orbit (also shouldn't trigger here)
+                # 501 - set_u_kerr failed completely
+            elif np.any(~np.isfinite(state)):
+                fail = 601     # Failed to construct initial state
+            elif np.any(~np.isfinite(cons2)):
+                fail = 701    # Failed to reconstruct constants from state
+            elif ~np.isfinite(mass_shell):
+                fail = 801    # Failed to get spacetime interval from state
+            elif np.any(~np.isfinite([p_c, e_c])):
+                fail = 901    # Failed to reconstruct radial parameters from reconstructed constants
+            elif not np.isfinite(inc_c):
+                fail = 902    # Failed to reconstruct inclination from reconstructed constants
+            elif np.iscomplexobj([p_c, e_c, inc_c]):
+                fail = 903    # Reconstructed orbital parameters are complex
+            elif not np.all([p_c > 0.0, e_c >= 0, e_c < 1.0, abs(inc_c) <= 90]):
+                fail = 904    # Reconstructed orbital parameters are outside the physical domain
+            else:
+                fail = 0      # Pass!
+
             row = [a, p, e, inc, x_r, x_t,                         
                    *cons,                                       
                    state[1], state[2], *state[4:],     
                    *cons2, mass_shell,
-                   rand, np.any(np.isnan([*state, *cons, *cons2, mass_shell]))]
+                   p_c, e_c, inc_c,
+                   rand, fail, name]
             writer.writerow(row)
-
-
+            del state, cons, cons2, mass_shell, p_c, e_c, inc_c
