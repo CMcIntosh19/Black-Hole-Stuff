@@ -51,19 +51,22 @@ df["failed"] = ((df["fail"] != 0) | ~np.isfinite(df[error_cols]).all(axis=1))
 df["warning"] = (~df["failed"] & df[error_cols].gt(thresholds).any(axis=1))
 
 
-# Group by orbital configuration
-groups = df.groupby(["a", "p", "e", "inc", "name"], sort=False)
+# Group the NON-RANDOMs by orbital configuration
+groups = df[df["rand"] == False].groupby(["a", "p", "e", "inc", "name"], sort=False)
+# Also split off the monte-carlos
+montes = df[df["rand"] == True]
 
 summary = []
 
 for params, group in groups:
-    a, p, e, inc, _ = params
+    a, p, e, inc, name = params
 
     failed = group.loc[group["failed"]]
     valid = group.loc[~group["failed"]]
     
 
     row = {
+        "name": name,
         "a": a,
         "p": p,
         "e": e,
@@ -103,6 +106,51 @@ for params, group in groups:
 
     summary.append(row)
 
+# Monte carlo stuff
+failed = montes.loc[montes["failed"]]
+valid = montes.loc[~montes["failed"]]
+
+row = {
+    "name": "Monte Carlo",
+    "a": np.nan,
+    "p": np.nan,
+    "e": np.nan,
+    "inc": np.nan,
+    "attempted": len(montes),
+    "successful": len(valid),
+    "failed": len(failed),
+    "warnings": montes["warning"].sum(),
+    "success_rate": 100 * len(valid) / len(montes)
+}
+
+# Count individual failure codes
+for code, count in failed["fail"].value_counts(dropna=False).items():
+    row[f"fail_{code}"] = count
+
+# Calculate error statistics
+for col in error_cols:
+    row[f"{col}_median"] = valid[col].median()
+    row[f"{col}_p95"] = valid[col].quantile(0.95)
+    row[f"{col}_max"] = valid[col].max()
+
+    if not valid.empty:
+        worst = valid.loc[valid[col].idxmax()]
+        row[f"{col}_max_Xr"] = worst["Xr"]
+        row[f"{col}_max_Xt"] = worst["Xt"]
+
+# Test phase independence of constants
+for col in init_con_cols:
+    row[f"{col}_median"] = valid[col].median() * np.nan
+    row[f"{col}_mean"] = valid[col].mean() * np.nan
+    row[f"{col}_spread"] = valid[col].max() - valid[col].min() * np.nan
+
+    if not valid.empty:
+        worst = valid.loc[np.abs(valid[col] - valid[col].mean()).idxmax()]
+        row[f"{col}_max_Xr"] = worst["Xr"] * np.nan
+        row[f"{col}_max_Xt"] = worst["Xt"] * np.nan
+
+summary.append(row)
+
 summary = pd.DataFrame(summary)
 
 # Replace missing failure counts with zero
@@ -131,6 +179,8 @@ with open(LOG_FILE, "a") as log:
 
     for _, row in summary.iterrows():
         report("\n" + "-" * 60)
+
+        report(f"name={row['name']}")
 
         report(
             f"a={row['a']}, p={row['p']}, "
@@ -248,3 +298,39 @@ for i, (params, group) in enumerate(groups):
     fig.savefig(PLOT_DIR / f"{name}_errors.png", dpi=200)
 
     plt.close(fig)
+
+
+labs = [("Xt", "Xr"), ("p", "e"), ("a", "inc")]
+valid = montes.loc[~montes["failed"]]
+failed = montes.loc[montes["failed"]]
+if len(failed["p"]) > 0:
+    ran = 2
+else:
+    ran = 1
+for j in range(ran):
+    for X, Y in labs:
+        fig, axes = plt.subplots(2, 2, figsize=(10, 8), constrained_layout=True)
+        for ax, col in zip(axes.flat, error_cols):
+
+            # Floor used only for logarithmic visualization
+            try:
+                im = ax.scatter(valid[X], valid[Y], c=np.log10(np.maximum(valid[col], 1e-18)),
+                                cmap="viridis", vmin=-18, vmax=-6, s=10)
+                ax.set_xlabel(X)
+                ax.set_ylabel(Y)
+                ax.set_title(col)
+                fig.colorbar(im, ax=ax, label="log10 absolute error")
+                # Mark failed initializations directly on the heatmap
+                
+                if j == 0:
+                    ax.scatter(failed[X], failed[Y], marker="x", c="red", s=10)
+            except:
+                pass
+
+        fig.suptitle(f"Monte Carlo Errors w/ {Y} vs {X}")
+        if j == 0:
+            fig.savefig(PLOT_DIR / f"MonteCarlo_{Y}_{X}_errors.png", dpi=200)
+        elif j == 1:
+            fig.savefig(PLOT_DIR / f"MonteCarlo_{Y}_{X}_errors_no_fails.png", dpi=200)
+
+        plt.close(fig)

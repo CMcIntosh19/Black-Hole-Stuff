@@ -2409,7 +2409,7 @@ def cart2sph(vec, a):
     rho = np.sqrt(x*x + y*y)
     theta = np.arctan2(rho, z)
     phi = np.arctan2(y, x)
-    r = np.sqrt(x*x + y*y + z*z - (a*np.sin(theta)**2))
+    r = np.sqrt(x*x + y*y + z*z - (a*np.sin(theta))**2)
     r0_2 = x*x + y*y + z*z 
     phi_dot = (-y*vx + x*vy)/(x*x + y*y)
     theta_dot = (1/r0_2)*((x*vx + y*vy)*z/(rho) - vz*rho)
@@ -2421,7 +2421,7 @@ def cart2sph_vec(carts, a):
     rho = np.sqrt(x*x + y*y)
     theta = np.arctan2(rho, z)
     phi = np.arctan2(y, x)
-    r = np.sqrt(x*x + y*y + z*z - (a*np.sin(theta)**2))
+    r = np.sqrt(x*x + y*y + z*z - (a*np.sin(theta))**2)
     r0_2 = x*x + y*y + z*z 
     phi_dot = (-y*vx + x*vy)/(x*x + y*y)
     theta_dot = (1/r0_2)*((x*vx + y*vy)*z/(rho) - vz*rho)
