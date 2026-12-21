@@ -49,7 +49,9 @@ def EMRIGenerator(a,
                   verbose=1, 
                   skip_tar=0, 
                   pure=False,
-                  force_stop=None):
+                  force_stop=None,
+                  polar_adjust=True,
+                  ms_enforce="temporal"):
     '''
     Generates orbit
 
@@ -117,11 +119,12 @@ def EMRIGenerator(a,
         Various tracked and record-keeping values for the resulting orbit
         "name": String, default label for orbit if plotted with OrbitPlotter functions
         "raw": N x 8 element numpy array of position and velocity of the secondary body
-        "inputs": 11 element list of initial inputs for function call
+        "inputs": 12 element list of initial inputs for function call
+            [a, body.inputs, endflag, err_target, label, cons, velorient, vel4, params, pos, phase, veltrue]
         "pos": N x 4 subset of "raw", only includes 4-positions
         "vel": N x 4 Subset of "raw", only includes 4-velocities
         "time": N element array, Subset of "raw", only includes coordinate time
-        "true_anom": N element array, True anomaly measured at every moment in "time"; approximate
+        "true_anom": N element array, radial true anomaly measured at every moment in "time"; approximate, increases monotonically
         "interval": N element array, Spacetime interval at every point measured in "time"; should equal -1 at all times
         "proper_time": N element array, Proper time along trajectory
         "energy": M element array, Specific Energy of orbiting body at the beginning of each radial orbit
@@ -146,7 +149,7 @@ def EMRIGenerator(a,
         "stop": bool, 'True' if simulation was aborted before reaching end condition, False otherwise
         "plunge": 'True' if simulation ended in a plunge, False otherwise
         "unbind": 'True' if secondary body moves out of primary body's approximated region of gravitational dominance (assumed unbound), False otherwise
-        "issues": index and state corresponding to any point where Keplerian values read as complex
+        "issues": index and state corresponding to any point where correction is triggered.
     '''
 
     def parse_endflag(flag: str):
@@ -173,7 +176,7 @@ def EMRIGenerator(a,
                "min_radius": lambda dat: dat.last_chunk[:,1].min(),
                "max_radius": lambda dat: dat.last_chunk[:,1].max(),
                "rad_orbit": lambda dat: abs((dat.true_anom[dat.i] - dat.true_anom[0]) / (2*np.pi)),
-               "phi_orbit": lambda dat: abs(abs(dat.all_states[dat.i][3] / (2*np.pi)) - abs(dat.all_states[0][3] / (2*np.pi))),
+               "phi_orbit": lambda dat: abs(dat.all_states[dat.i][3] - dat.all_states[0][3]) / (2*np.pi),
                "semilat": lambda dat: (2 * dat.tracker[dat.j][3] * dat.tracker[dat.j][4] / (dat.tracker[dat.j][3] + dat.tracker[dat.j][4])),
                "eccentricity": lambda dat: dat.tracker[dat.j][1],
                "inclination": lambda dat: dat.tracker[dat.j][2]}
@@ -193,7 +196,10 @@ def EMRIGenerator(a,
     
     inputs = [a, body.inputs, endflag, err_target, label, cons, velorient, vel4, params, pos, phase, veltrue]     #Grab initial input in case you want to run the continue function
     inputs = [entry.tolist() if type(entry) == np.ndarray else entry for entry in inputs]                  #Convert numpy arrays to lists so that JSON doesn't complain      
-
+    
+    if ms_enforce not in ("none", "temporal", "rescale"):
+        raise ValueError(f"Unknown mass-shell method: {ms_enforce}")
+    
     capacity = 1000000
     all_states = np.full((capacity, 8), np.nan)                                                                       #initialize step counter
     if (np.shape(veltrue) == (4,)) and (np.shape(pos) == (4,)):
@@ -233,6 +239,7 @@ def EMRIGenerator(a,
     compErr = 0
     milestone = 0
     issues = []
+    polar_events = []
     
     orbCount = 0
     stop = False
@@ -266,6 +273,7 @@ def EMRIGenerator(a,
     con_fit_error = 0
     skip_count = 0
     photon_ring = mm.find_rph(a)
+    bad = "good"
 
     while not(ctx_val and op(ctx_val, threshold)) and i < 1e7:
         try:
@@ -295,83 +303,40 @@ def EMRIGenerator(a,
                 break
 
             #break if something stops making sense
-            if (True in np.isnan(state) in state or constants[j][0] < 0):
-                plunge = True
-                unbind = True
+            if (not np.isfinite(state).all()
+                or not np.isfinite(constants[j]).all()
+                or constants[j][0] < 0):
+                stop = True
                 break
+            
 
             # Runge-Kutta update using geodesic
             old_dTau = dTau
             rkcount = time.perf_counter()
             counter = 0
+            extra_dTau = 0
             while (err_calc >= err_target):
                 # If you go through the RK loop too many times, assume it's stalled and jump ship
                 counter += 1
                 if counter > (int(-np.log10(err_target))**2)//2:
                     # More forgiving for tighter tolerances
                     err_flag = 0
+                    bad = "rk_failure"
                     raise KeyboardInterrupt
                 
                 # Generate 4th and 5th order calculations for next step
                 new_step = mm.gen_RK2(*mm.ck4_2, mm.kerr_2, state, dTau, a)
                 step_check = mm.gen_RK2(*mm.ck5_2, mm.kerr_2, state, dTau, a) 
 
+                if not np.all(np.isfinite(new_step)):
+                    bad = "non_finite"
+                    stop = True
+                    raise KeyboardInterrupt
+
                 # Calculate the error
                 delt = new_step - step_check
                 delt = np.concatenate((delt[1:3], delt[4:]))
                 err_calc = np.linalg.norm(delt/6)
-
-                # Correct for pole effects
-                # if ((within ~0.5 degrees of pole) and (moving closer to pole)) and (at least fifteen steps have been evaluated):
-                if ((np.sin(new_step[2]) <= 0.009) and new_step[6]*np.cos(new_step[2]) < 0) and i >= 16:
-                    # Average of the last 10 accepted dTau values
-                    recent_mean = (proper_time[i-1] - proper_time[i-10]) / 9
-                    # Average of all accepted dTau values
-                    overall_mean = (proper_time[i-1] - proper_time[0]) / (i-1)
-                    # if average dTau value is rapidly shrinking:
-                    if recent_mean <= 0.001 * overall_mean:
-                        old_step = new_step.copy()
-                        # This is happening close enough to the pole that we will assume:
-                        #   1) We can treat the area around the pole as a flat plane
-                        #   2) We can approximate the movement of the particle in this plane as linear
-                        # We treat angular distance from the pole as our radius analogue, then define two circles:
-                        # Circle 1 has a 'radius' equal to the inclination of the orbit (minimum distance from the pole)
-                        # Circle 2 has a 'radius' equal to the current distance from the pole
-                        # The path the particle travels on is secant to Circle 2 and tangent to Circle 1 
-                        #   such that a ray from the origin to the tangent point on Circle 1 bisects the path
-                        # k is the ratio between these circles
-                        alpha = min((np.pi - new_step[2]), new_step[2])
-                        k = abs(inc)/alpha
-                        if k == 0.0:
-                            # Orbit is polar, so the particle passes straight through the origin. Trivial
-                            phi_change = np.pi if new_step[7] >= 0.0 else -np.pi
-                        else:
-                            # In this planar approximation the current position, the pole, and point of closest approach
-                            #   form a right triangle, with the angle associated equal to half of the phi-angle we care about.
-                            #   phi_dist/2 = cos(abs(inclination) / current theta separation) = cos(k)
-                            # But we also want to account for retrograde motion, so we add the sign of u_phi
-                            phi_change = 2 * np.arccos(k) * np.sign(new_step[7])
-                        # Assuming constant angular speed (in coordinate time):
-                        ang_speed = np.sqrt(new_step[6]**2 + (np.sin(new_step[2]) * new_step[7])**2) / new_step[4]
-                        # The third leg of our triangle provides a distance
-                        phi_dist = 2 * alpha * (1 - k**2)
-                        # divide to get the change in time
-                        t_change = phi_dist / ang_speed
-
-                        # Account for change in x^t
-                        new_step[0] += t_change
-                        # Scale up dTau so that we account for travel time across Circle 2
-                        dTau = dTau*(new_step[0] - state[0])/(old_step[0] - state[0])
-                        # Account for radial motion
-                        new_step[1] += (new_step[5] / new_step[4]) * t_change
-                        # x^t remains unchanged by the nature of the construction
-                        # Advance x^phi 
-                        new_step[3] += phi_change
-                        # Flip the sign on theta_dot so now it's moving away from the pole
-                        new_step[6] *= -1
-                        # Solve for the state again so the new velocity matches orbital constants
-                        new_step = mm.recalc_state3(mm.getCons(new_step, a), new_step, a, tol=err_target)
-                        
 
                 # Pass the current dTau along to old_dTau so we can actually record it
                 old_dTau = dTau
@@ -386,35 +351,86 @@ def EMRIGenerator(a,
                     err_calc = 1
                     dTau = old_dTau * 100
 
-            metric = mm.kerr(new_step, a)[0]
+            # Correct for pole effects
+            if i >= 16 and new_step[6]*np.cos(new_step[2]) < 0.0:
+                recent_mean = (proper_time[i-1] - proper_time[i-10]) / 9
+                overall_mean = (proper_time[i-1] - proper_time[0]) / (i-1)
+
+                if recent_mean <= 1e-8 * overall_mean:
+                    if not polar_adjust:
+                        bad = f"stagnate: recent/overall={recent_mean / overall_mean:.3e}"
+                        stop = True
+                        raise KeyboardInterrupt
+
+                    else:
+                        if abs(np.sin(new_step[2])) <= 0.0174:
+                            old_step = new_step.copy()
+                            old_cons = mm.getCons(old_step, a)
+
+                        new_step, extra_dTau, extra_dlam = mm.pole_passage(old_step,
+                                                                           old_cons,
+                                                                           a,
+                                                                           rtol=err_target,
+                                                                           atol=0.1*err_target)
+                        new_cons = mm.getCons(new_step, a)
+                        polar_events.append([i, new_step[0], "polar", True, 
+                                             new_step[3] - old_step[3], 
+                                             min(old_step[2], np.pi - old_step[2])])
+
+
+                        
+
+                
+
+            if not 0 < new_step[2] < np.pi:
+                bad = f"pole_cross: theta={new_step[2]}"
+                stop = True
+                raise KeyboardInterrupt
+
             # This shouldn't generally trigger, but just in case let's make sure we're on the mass shell
             # This also makes sure we're travelling foreward in time but maybe there's a use case for allowing backwards time? Later
-            if "wonk" not in label:
-                old_test = mm.check_interval_w_metric(metric, new_step, a)
-                test = old_test
-                counter2 = 0
-                old_step = np.copy(new_step)
-                while (abs(test+1) > (err_target) or new_step[4] < 0.0) and counter2 < 10:
-                    gtt, gtp = metric[0,0], metric[0,3]
-                    # Try to change t_dot to put us back on the mass shell
-                    # This does actually change the energy, but usually (hopefully) not by much if this ever triggers
-                    disc = 4*(gtp*new_step[4]*new_step[7])**2 - 4*gtt*(new_step[4]**2)*(np.einsum('ij, i, j ->', metric[1:,1:], new_step[5:], new_step[5:]) + 1)
-                    kappa = (-2*gtp*new_step[4]*new_step[7] + np.array([-1, 1])*np.sqrt(disc))/(2*gtt*new_step[4]*new_step[4])
-                    try:
-                        ix = np.where(kappa > 0)[0][0]
-                    except:
-                        ix = 0
-                    new_step[4] *= kappa[ix]
-                    test = mm.check_interval_w_metric(metric, new_step, a)
-                    counter2 += 1
+            if ms_enforce != "none":
+                metric = mm.kerr_2(new_step, a)[0]
+                norm = mm.check_interval_w_metric(metric, new_step, a)
+                
 
-                # If tweaking t_dot didn't work, just put it back the way it was - no reason to have a new bad answer when we have an old one that's consistent
-                if (abs(test+1) > err_target and abs(old_test + 1) < abs(test+1)) or new_step[4] < 0.0:
-                    new_step = np.copy(old_step)
-                    counter2 = 0
+                if not np.isfinite(norm + 1):
+                    raise ValueError("Nonfinite mass-shell residual")
+
+                elif abs(norm + 1) > err_target:
+                    old_step = new_step.copy()
+                    if ms_enforce == "rescale":
+                        if not np.isfinite(norm) or norm >= 0.0:
+                            raise ValueError("Cannot normalize non-timelike velocity")
+                        new_step[4:] /= np.sqrt(-norm)
+
+                    elif ms_enforce == "temporal":
+                        gtt, gtp = metric[0, 0], metric[0, 3]
+                        E = -(gtt * new_step[4] + gtp * new_step[7])
+                        residual = norm + 1.0
+                        disc = E**2 - gtt * residual
+                        if disc < 0.0 or E <= 0.0:
+                            # Cannot apply a valid temporal correction
+                            pass
+                        else:
+                            dut = residual / (E + np.sqrt(disc))
+                            if np.isfinite(dut) and new_step[4] + dut > 0.0:
+                                new_step[4] += dut
+
+                    norm2 = mm.check_interval_w_metric(metric, new_step, a)
+                    if not np.isfinite(norm2 + 1):
+                        raise ValueError("Nonfinite corrected mass-shell residual")
                     
-                if counter2 > 0:
-                    issues.append((i, new_step[0], kappa))
+                    elif abs(norm + 1) <= abs(norm2 + 1):
+                        # No improvement
+                        new_step = old_step.copy()
+                        accepted = False
+
+                    else:
+                        accepted = True
+
+                    issues.append([i, new_step[0], "ms", accepted, 
+                                   norm + 1.0, norm2 + 1.0])
 
             rkfull.append(time.perf_counter() - rkcount)
 
@@ -460,10 +476,10 @@ def EMRIGenerator(a,
 
                 # The part that actually changes the state
                 # If the constants haven't changed and the mass hasn't changed, just use that old state
-                if np.array_equal(constants[j], ch_cons) and dm == 0.0:
+                if (np.array_equal(constants[j], ch_cons) and dm == 0.0) or pure:
                     new_step = all_states[int(np.real(tracker[j+1][-1]))]
                 else:
-                    new_step_hold = mm.recalc_state3(ch_cons, all_states[int(np.real(tracker[j+1][-1]))], a, tol=err_target)
+                    new_step_hold = mm.recalc_state2(ch_cons, all_states[int(np.real(tracker[j+1][-1]))], a)
 
                     if radial_fail == 0 and new_step_hold is False:
                         #Radial issue, actual problem
@@ -536,7 +552,7 @@ def EMRIGenerator(a,
 
                         new_step_hold = np.copy(all_states[int(np.real(tracker[j+1][-1]))])
                         new_step_hold[1] = good_r
-                        new_step_hold = mm.recalc_state3(ch_cons, new_step_hold, a, tol=err_target)
+                        new_step_hold = mm.recalc_state2(ch_cons, new_step_hold, a)
 
                     if new_step_hold is None or new_step_hold is False:
                         #print(f"skip! radial fail? {radial_fail == 1}")
@@ -587,10 +603,10 @@ def EMRIGenerator(a,
                 ctx.last_chunk = np.asarray(all_states[int(np.real(tracker[j-1][-1])):i+1])
                 if True in np.iscomplex(tracker[j]):
                     compErr += 1
-                    issues.append((i, new_step[0]))  
+                    issues.append([i, new_step[0], "comp", False, tracker[j][3], tracker[j][4]])
             
             i += 1
-            proper_time[i] = proper_time[i-1] + old_dTau
+            proper_time[i] = proper_time[i-1] + old_dTau + extra_dTau
             all_states[i] = new_step    #update position and velocity
             anomval = get_true_anom(new_step, r0, e) + orbCount*2*np.pi
             if abs(anomval - true_anom[i-1]) > np.pi:
@@ -637,9 +653,11 @@ def EMRIGenerator(a,
     
     constants = constants[:j+1]
     tracker = tracker[:j+1]
-    all_states = all_states[:i]
-    proper_time = proper_time[:i]
-    true_anom = true_anom[:i]
+    all_states = all_states[:i+1]
+    proper_time = proper_time[:i+1]
+    true_anom = true_anom[:i+1]
+    if bad != "good":
+        bad += f" pos={new_step[:4]}, dTau={dTau}"
     
     ind = argrelmin(all_states[:,1])[0]
     omega, otime = all_states[ind,3] - 2*np.pi*np.arange(len(ind)), all_states[ind,0]
@@ -701,6 +719,8 @@ def EMRIGenerator(a,
              "plunge": plunge,
              "unbind": unbind,
              "issues": issues,
+             "polar_events": polar_events,
+             "bad": bad,
              "body": body.final_output()}
     return final
 

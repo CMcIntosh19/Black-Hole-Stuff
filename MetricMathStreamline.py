@@ -15,7 +15,7 @@ from numba import njit
 from tqdm import tqdm
 import warnings
 from itertools import product
-from scipy.integrate import quad_vec
+from scipy.integrate import quad_vec, solve_ivp
 from scipy.special import ellipk, elliprd, elliprj
 
 def find_rmb(spin):
@@ -1369,6 +1369,170 @@ def recalc_state3(constants, state, a, g=None, tol=1e-12):
     new_state[4:] = u
 
     return new_state
+
+def pole_passage(state, constants, a, rtol=1e-12, atol=1e-14):
+    """
+    Evolve a bound, near-polar Kerr geodesic from its
+    current polar position to its turning point and back.
+
+    Parameters
+    ----------
+    state : array, shape (8,)
+        Incoming Boyer-Lindquist state and proper-time
+        four-velocity.
+    constants : array, shape (3,)
+        Specific E, L_z, and Carter constant C.
+    a : float
+        Dimensionless black hole spin.
+
+    Returns
+    -------
+    new_state : array, shape (8,)
+        Outgoing state at the original theta.
+    dtau : float
+        Proper time elapsed during the passage.
+    dlam : float
+        Mino time elapsed during the passage.
+    """
+
+    state = np.asarray(state, dtype=float)
+    E, L, C = constants
+    t0, r0, theta0, phi0 = state[:4]
+
+    A = a*a * (1.0 - E*E)
+    D = C - A + L*L
+
+    y0 = np.sin(theta0)**2
+
+    # Check applicability of the polar passage.
+    if not 0.0 < theta0 < np.pi:
+        raise ValueError("Incoming theta outside coordinate domain")
+
+    if state[6] * np.cos(theta0) >= 0.0:
+        raise ValueError("Particle is not approaching the pole")
+
+    if A < 0.0 or D <= 0.0:
+        raise ValueError("Unsupported polar potential")
+
+    # Minimum sin(theta)^2, evaluated without subtractive
+    # cancellation.
+    disc = np.hypot(D, 2.0*np.sqrt(A)*L)
+    ymin = 2.0*L*L / (D + disc)
+
+    if not 0.0 <= ymin < y0 < 1.0:
+        raise ValueError("Inconsistent polar turning point")
+
+    w0 = np.sqrt(y0 - ymin)
+
+    G0 = (1.0 - ymin) * (D + 2.0*A*ymin)
+    sqrt_G0 = np.sqrt(G0)
+
+    # Initial radial velocity in Mino time.
+    sigma0 = r0*r0 + a*a*np.cos(theta0)**2
+    vr0 = sigma0 * state[5]
+
+    # Analytic contribution to azimuthal evolution.
+    if L == 0.0:
+        phi_axis = np.pi
+    else:
+        phi_axis = (2.0 * np.sign(L) * np.sqrt(D + A*ymin) / sqrt_G0 * np.arctan2(w0, np.sqrt(ymin)))
+
+    def rhs(s, q):
+        """
+        Integrate with respect to s = w/w0, from -1 to +1.
+
+        q contains increments in:
+        [r, vr, t, phi_regular, tau, lambda]
+        """
+        dr, dvr, _, _, _, _ = q
+
+        r = r0 + dr
+        vr = vr0 + dvr
+
+        w = w0*s
+        w2 = w*w
+        y = ymin + w2
+
+        G = (1.0 - y)*(D + A*(y + ymin))
+        sqrt_G = np.sqrt(G)
+
+        F = 1.0 / sqrt_G
+
+        delta = r*r - 2.0*r + a*a
+        sigma = r*r + a*a*(1.0 - y)
+        P = E*(r*r + a*a) - a*L
+
+        if delta <= 0.0:
+            raise ValueError("Passage reached horizon")
+
+        # Derivative of the radial potential.
+        Rp = (4.0*E*r*P 
+              - (2.0*r - 2.0) * (r*r + (L - a*E)**2 + C)
+            - 2.0*r*delta)
+
+        # Radial and temporal equations.
+        r_w = vr*F
+        vr_w = 0.5*Rp*F
+
+        t_w = (-a*(a*E*y - L)
+               + (r*r + a*a)*P/delta) * F
+
+        tau_w = sigma*F
+
+        # Regular frame-dragging contribution.
+        phi_w = a*(P/delta - E)*F
+
+        # Smooth remainder of the polar azimuthal integral.
+        # Evaluate (F(w) - F(0))/y without cancellation.
+        if L != 0.0:
+            phi_w += (L * (w2/y) * (D - A + A*(y + 2.0*ymin))
+                      / (sqrt_G * sqrt_G0 * (sqrt_G + sqrt_G0)))
+
+        return w0*np.array([r_w, vr_w, t_w, phi_w, tau_w, F])
+
+    # Integrate increments rather than absolute coordinates
+    # to resolve small changes in large coordinate values.
+    sol = solve_ivp(rhs, (-1.0, 1.0), np.zeros(6),
+                    method="DOP853", rtol=rtol,
+                    atol=atol, max_step=0.25)
+
+    if not sol.success:
+        raise RuntimeError(sol.message)
+
+    dr, dvr, dt, dphi_reg, dtau, dlam = sol.y[:, -1]
+
+    # Construct outgoing position.
+    new_state = state.copy()
+
+    new_state[0] = t0 + dt
+    new_state[1] = r0 + dr
+    new_state[2] = theta0
+    new_state[3] = phi0 + phi_axis + dphi_reg
+
+    # Reconstruct outgoing four-velocity.
+    r = new_state[1]
+
+    delta = r*r - 2.0*r + a*a
+    sigma = r*r + a*a*np.cos(theta0)**2
+    P = E*(r*r + a*a) - a*L
+
+    tlam = (-a*(a*E*y0 - L) + (r*r + a*a)*P/delta)
+
+    rlam = vr0 + dvr
+
+    # Outgoing polar velocity:
+    # positive at north pole, negative at south pole.
+    thetalam = (np.sign(np.cos(theta0)) * w0
+                * np.sqrt(D + A*(y0 + ymin)) / np.sqrt(y0))
+
+    philam = -a*E + L/y0 + a*P/delta
+
+    new_state[4:] = np.array([tlam, rlam, thetalam, philam]) / sigma
+
+    if not np.all(np.isfinite(new_state)):
+        raise ValueError("Nonfinite outgoing state")
+
+    return new_state, dtau, dlam
 
 def interpolate2(data, time, supress=True, samp_freq=1):
     '''
@@ -3159,12 +3323,14 @@ def get_sep_inc(a, inc, mult=1):
         flip = True
         a *= -1
         inc *= -1
+
     mult = max(1, int(mult))
     x = np.sin(inc)
     a2, x2 = a**2, x**2
     #this is the periapse radius
     r = np.geomspace(2*(1 + np.cos((2/3)*np.arccos(-a))), 10, 50*mult)
     sqrt_r = np.sqrt(r)
+
     D = r*r - 2*r + a2
     Lamb = np.sqrt(r*r - a2*(1 - x2)) - a*x*sqrt_r
     O = Lamb**4 - a2*(1 - x2)*D*D
@@ -3222,8 +3388,8 @@ def get_sep_inc(a, inc, mult=1):
         C_sep = (1/tri_sep)*((r2 + a2)*E_sep)**2 - r2 - a2*(E_sep**2)
         C_out = (1/tri_out)*((r_out2 + a2)*E_out)**2 - r_out2 - a2*(E_out**2)
     else:
-        C_sep = (1 - x2)*(a*(1 - E_sep**2) + (L_sep**2)/x2)
-        C_out = (1 - x2)*(a*(1 - E_out**2) + (L_out**2)/x2)
+        C_sep = (1 - x2)*(a2*(1 - E_sep**2) + L_sep**2/x2)
+        C_out = (1 - x2)*(a2*(1 - E_out**2) + L_out**2/x2)
 
     if flip:
         L_sep *= -1
@@ -3238,20 +3404,18 @@ def get_sep_inc(a, inc, mult=1):
             "carter": np.concatenate((C_sep, C_out))}
 
 def get_sep_cosi(a, cosi, mult=1):
-    if np.isclose(cosi, 0.0, atol=1e-12):
-        # for small cosi it should be basically the same as inc, even with spin
-        return get_sep_inc(a, cosi, mult=mult)
-    
+    # Based on Ng_Teo_2025
     flip = False
     if a < 0:
         flip = True
         a *= -1
         cosi *= -1
-    
+
     mult = max(1, int(mult))
     cosi2 = cosi**2
     sini2, sini = 1 - cosi2, np.sqrt(1 - cosi2)
     a2 = a*a
+    #this is the periapse radius
     r = np.geomspace(2*(1 + np.cos((2/3)*np.arccos(-a))), 10, 50*mult)
     r2 = r*r
 
@@ -3323,6 +3487,129 @@ def get_sep_cosi(a, cosi, mult=1):
             "energy": np.concatenate((E_sep, E_out)),
             "phi_momentum": np.concatenate((L_sep, L_out)), 
             "carter": np.concatenate((C_sep, C_out))}
+
+def get_p_sep(a, e, inc=None, cosi=None):
+    """
+    Calculate the Kerr separatrix p(a, inc, e)
+    using Ng & Teo (2025).
+
+    Parameters
+    ----------
+    a : float
+        Dimensionless black hole spin, -1 < a < 1.
+
+    e : float
+            Eccentricity, 0 <= e <= 1.
+
+    inc : float
+        Signed minimum polar angle in radians.
+        +pi/2 : prograde equatorial (for a > 0)
+         0    : polar
+        -pi/2 : retrograde equatorial (for a > 0)
+
+    cosi : float
+            cosi = L/sqrt(L^2 + C)
+            +1 : prograde equatorial (for a > 0)
+             0 : polar
+            -1 : retrograde equatorial (for a > 0)
+
+    Returns
+    -------
+    p_sep : float
+        Semilatus rectum of the separatrix in units of M.
+    """
+
+    if not (abs(a) < 1):
+        raise ValueError("Spin must satisfy -1 < a < 1")
+
+    if not (0 <= e <= 1):
+            raise ValueError("Eccentricity must be between 0 and 1")
+
+    # Exact Schwarzschild result
+    if a == 0:
+        return 6 + 2*e
+    a2 = a*a
+
+    if (inc is None) and (cosi is None):
+        raise ValueError("No inclination input")
+
+    if cosi is None:
+        if not (abs(inc) <= np.pi / 2):
+            raise ValueError("Inclination must be between -pi/2 and pi/2")
+
+        x = np.sin(inc)
+        b = a2*(1 - x*x)
+        sqrt_b = np.sqrt(b)
+
+        # Horizon radii
+        h = np.sqrt((1 - a)*(1 + a))
+        r_plus = 1 + h
+        r_minus = 1 - h
+
+        def residual(r):
+            r2 = r*r
+            D = (r - r_plus)*(r - r_minus)
+            A = np.sqrt(r2 - b)
+            B = a*x*np.sqrt(r)
+
+            # Numerically stabilized Lambda
+            if B > 0:
+                Lamb = ((r - 1)*(r + 1 - a2*x*x) + h*h) / (A + B)
+            else:
+                Lamb = A - B
+
+            L2 = Lamb*Lamb
+
+            # Factored form of Omega
+            O = (L2 - sqrt_b*D)*(L2 + sqrt_b*D)
+
+            return ((3 + e - 4*b/(r2 + b))*L2
+                    + (1 - e)*np.sqrt(O)
+                    - (1 + e)*r*D)
+
+    if inc is None:
+        if not (abs(cosi) <= 1):
+            raise ValueError("cosi must be between -1 and 1")
+
+        cosi2 = cosi**2
+        sini2 = 1 - cosi2
+
+        # Horizon radii
+        h = np.sqrt((1 - a)*(1 + a))
+        r_plus = 1 + h
+        r_minus = 1 - h
+
+        def residual(r):
+            r2 = r*r
+            b = r2 - a2
+            X = r2**2 + 2*a2*r2 - 4*a2*r + a2**2
+            Xm = r*(r2 - a2*sini2)*X*X
+            D = (r - r_plus)*(r - r_minus)
+
+            # Numerically stabilized Lambda
+            A = b*np.sqrt(r2**2 + (2*r2 - 4*r + a2)*a2*sini2)
+            B = r**(1.5) * D * a * cosi
+            if B > 0:
+                Lamb = (A*A - B*B)/(A + B)
+            else:
+                Lamb = A - B
+            L2 = Lamb*Lamb
+
+            O = b*(b*L2*L2 + (4*r*L2 - (r2 - a2*sini2)*X*X)*a2*sini2*X*X) 
+
+            return (((5*r2 - a2)*(1 + e) - 2*r2*e)*L2
+                    + (1 - e)*np.sqrt(O)
+                    - (1 - e)*Xm)
+
+    # Find the radius of the unstable spherical orbit
+    r_u = brentq(
+        residual,
+        r_plus, 10.0,
+        xtol=1e-12,
+        rtol=1e-13
+    )
+
+    return (1 + e)*r_u
 
 def peters_sim_EL(a, q, cons=False, params=False, endflag="False"):
     '''
